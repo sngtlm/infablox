@@ -374,6 +374,7 @@ export type SoundSpec = {
 export type AudioConfig = {
 	LightningCast: SoundSpec,
 	LightningImpact: SoundSpec,
+	WallJump: SoundSpec,
 	AmpSwing1: SoundSpec,
 	AmpSwing2: SoundSpec,
 	AmpSwing3: SoundSpec,
@@ -413,7 +414,35 @@ export type AmpEquipConfig = {
 	UnequipSwapDelay: number,
 }
 
+export type ElectricVfxConfig = {
+	BurstLifetime: number,
+	ArcLifetime: number,
+	FlashBrightness: number,
+	FlashRange: number,
+	ArcCount: number,
+	SparkCount: number,
+	WallRadius: number,
+	BootLifetime: number,
+	SlashRadius: number,
+	SlamRadius: number,
+	SlashLifetime: number,
+	SlashTilt: number,
+	SlashSweep: number,
+	FinisherDelay: number,
+	ImpactRadius: number,
+	MuzzleRadius: number,
+	JetRadius: number,
+	TetherRadius: number,
+	BoltLength: number,
+	BoltWidth: number,
+	HelixDiameter: number,
+	HelixHeight: number,
+	HelixSpeed: number,
+	ComboFade: number,
+}
+
 export type CombatConfigType = {
+	ElectricVfx: ElectricVfxConfig,
 	AmpEquip: AmpEquipConfig,
 	DefaultMaxEnergy: number,
 	DefaultMaxHealth: number,

@@ -60,7 +60,6 @@ local _shardBaseY: { [BasePart]: number } = {}
 local _localPredictedProjectiles: { ActiveBoltProjectile } = {}
 local _rng = Random.new()
 
-local BOLT_LIFETIME = 0.11
 local BOLT_COLOR_OUTER = Color3.fromRGB(70, 200, 255)
 local BOLT_COLOR_CORE = Color3.fromRGB(235, 250, 255)
 local AMP_FINISHER_COLOR = Color3.fromRGB(150, 235, 255)
@@ -99,179 +98,120 @@ local function createVfxPart(name: string, size: Vector3, cframe: CFrame, color:
 	return part
 end
 
-local function renderLightningBoltVfx(origin: Vector3, hitPosition: Vector3, didHit: boolean)
-	local delta = hitPosition - origin
-	local distance = delta.Magnitude
-	if distance < 0.1 then
+local Debris = game:GetService("Debris")
+local Meshes = require(ReplicatedStorage.Combat.VfxMeshes)
+local FX = CombatConfig.ElectricVfx
+
+local function transient(name: string, lifetime: number): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = name
+	folder.Parent = workspace.CurrentCamera or workspace
+	Debris:AddItem(folder, lifetime)
+	return folder
+end
+
+local function surfaceFrame(point: Vector3, normal: Vector3): CFrame
+	local axis = if math.abs(normal.Y) > 0.95 then Vector3.xAxis else Vector3.yAxis
+	return CFrame.fromMatrix(point, axis:Cross(normal).Unit, normal)
+end
+
+local function sparks(parent: Instance, palette: KarmaPalette, count: number)
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	emitter.Color = ColorSequence.new(palette.Core, palette.Primary)
+	emitter.LightEmission = 1
+	emitter.LightInfluence = 0
+	emitter.Rate = 0
+	emitter.Speed = NumberRange.new(12, 36)
+	emitter.Drag = 5
+	emitter.Lifetime = NumberRange.new(FX.ArcLifetime, FX.BurstLifetime)
+	emitter.Size = NumberSequence.new(0.33, 0)
+	emitter.SpreadAngle = Vector2.new(80, 80)
+	emitter.Parent = parent
+	emitter:Emit(count)
+end
+
+local function filament(parent: Instance, a: Vector3, b: Vector3, palette: KarmaPalette)
+	local length = (b - a).Magnitude
+	if length < 0.01 then
 		return
 	end
-
-	local parentContainer: Instance = workspace.CurrentCamera or workspace
-	local vfxFolder = Instance.new("Folder")
-	vfxFolder.Name = "LightningBoltVfx"
-	vfxFolder.Parent = parentContainer
-
-	local direction = delta.Unit
-	local upRef = if math.abs(direction.Y) > 0.95 then Vector3.new(1, 0, 0) else Vector3.new(0, 1, 0)
-	local rightAxis = direction:Cross(upRef).Unit
-	local upAxis = rightAxis:Cross(direction).Unit
-
-	local segmentCount = math.clamp(math.floor(distance / 4.5), 4, 12)
-	local maxJitter = math.clamp(distance * 0.04, 0.35, 1.35)
-
-	local points: { Vector3 } = table.create(segmentCount + 1)
-	points[1] = origin
-	for i = 1, segmentCount - 1 do
-		local alpha = i / segmentCount
-		local basePoint = origin:Lerp(hitPosition, alpha)
-		local envelope = math.sin(alpha * math.pi)
-		local jitterX = _rng:NextNumber(-maxJitter, maxJitter) * envelope
-		local jitterY = _rng:NextNumber(-maxJitter, maxJitter) * envelope
-		points[i + 1] = basePoint + (rightAxis * jitterX) + (upAxis * jitterY)
+	local cf = CFrame.lookAt((a + b) / 2, b)
+	local fade = TweenInfo.new(FX.ArcLifetime)
+	for i, color in { palette.Primary, palette.Core } do
+		local width = length * (if i == 1 then 0.41 else 0.34)
+		local arc = Meshes.Make("Filament", Vector3.new(width, width, length), cf, color, parent)
+		arc.Transparency = if i == 1 then 0.36 else 0
+		TweenService:Create(arc, fade, { Transparency = 1 }):Play()
 	end
-	points[segmentCount + 1] = hitPosition
+end
 
-	local fadeTweenInfo = TweenInfo.new(BOLT_LIFETIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-
-	for i = 1, segmentCount do
-		local p0 = points[i]
-		local p1 = points[i + 1]
-		local segLen = (p1 - p0).Magnitude
-		if segLen > 1e-3 then
-			local mid = (p0 + p1) * 0.5
-			local segCFrame = CFrame.lookAt(mid, p1)
-
-			local outerSeg = createVfxPart(
-				"BoltOuter",
-				Vector3.new(0.28, 0.28, segLen + 0.08),
-				segCFrame,
-				BOLT_COLOR_OUTER,
-				vfxFolder
-			)
-			outerSeg.Transparency = 0.25
-
-			local coreSeg = createVfxPart(
-				"BoltCore",
-				Vector3.new(0.11, 0.11, segLen + 0.04),
-				segCFrame,
-				BOLT_COLOR_CORE,
-				vfxFolder
-			)
-			coreSeg.Transparency = 0
-
-			TweenService:Create(outerSeg, fadeTweenInfo, {
-				Transparency = 1,
-				Size = Vector3.new(0.05, 0.05, segLen),
-			}):Play()
-
-			TweenService:Create(coreSeg, fadeTweenInfo, {
-				Transparency = 1,
-				Size = Vector3.new(0.02, 0.02, segLen),
-			}):Play()
-		end
+local function discharge(point: Vector3, normal: Vector3, radius: number, palette: KarmaPalette, heavy: boolean)
+	local folder = transient("ElectricBurst", FX.BurstLifetime)
+	local surface = surfaceFrame(point, normal)
+	local tween = TweenInfo.new(FX.BurstLifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local flash = createVfxPart("Ignition", Vector3.one * math.min(radius * 0.2, 1), surface, palette.Core, folder)
+	flash.Shape = Enum.PartType.Ball
+	local light = Instance.new("PointLight")
+	light.Color = palette.Light
+	light.Brightness = FX.FlashBrightness * (if heavy then 2 else 1)
+	light.Range = FX.FlashRange
+	light.Parent = flash
+	sparks(flash, palette, FX.SparkCount * (if heavy then 2 else 1))
+	TweenService:Create(flash, TweenInfo.new(FX.ArcLifetime), { Transparency = 1 }):Play()
+	TweenService:Create(light, tween, { Brightness = 0 }):Play()
+	for i = 1, if heavy then 3 else 1 do
+		local span = radius * 2 / math.sqrt(i)
+		local size = Vector3.new(span, span * 0.12, span)
+		local ring = Meshes.Make("Ripple", size * 0.14, surface * CFrame.Angles(0, i, 0),
+			if i == 2 then palette.Core else palette.Primary, folder)
+		TweenService:Create(ring, tween, { Size = size, Transparency = 1 }):Play()
 	end
-
-	-- Muzzle flash light
-	local muzzlePart = createVfxPart("MuzzleFlash", Vector3.new(0.85, 0.85, 0.85), CFrame.new(origin), BOLT_COLOR_CORE, vfxFolder)
-	muzzlePart.Shape = Enum.PartType.Ball
-	local muzzleLight = Instance.new("PointLight")
-	muzzleLight.Color = BOLT_COLOR_OUTER
-	muzzleLight.Brightness = 4.5
-	muzzleLight.Range = 12
-	muzzleLight.Parent = muzzlePart
-
-	TweenService:Create(muzzlePart, fadeTweenInfo, {
-		Transparency = 1,
-		Size = Vector3.new(0.1, 0.1, 0.1),
-	}):Play()
-	TweenService:Create(muzzleLight, fadeTweenInfo, { Brightness = 0 }):Play()
-
-	if didHit then
-		local impactPart = createVfxPart(
-			"ImpactFlash",
-			Vector3.new(1.4, 1.4, 1.4),
-			CFrame.new(hitPosition),
-			BOLT_COLOR_CORE,
-			vfxFolder
-		)
-		impactPart.Shape = Enum.PartType.Ball
-
-		local impactLight = Instance.new("PointLight")
-		impactLight.Color = BOLT_COLOR_OUTER
-		impactLight.Brightness = 5
-		impactLight.Range = 16
-		impactLight.Parent = impactPart
-
-		local sparks = Instance.new("ParticleEmitter")
-		sparks.Color = ColorSequence.new(BOLT_COLOR_CORE, BOLT_COLOR_OUTER)
-		sparks.LightEmission = 1
-		sparks.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.35),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		sparks.Lifetime = NumberRange.new(0.12, 0.22)
-		sparks.Speed = NumberRange.new(12, 26)
-		sparks.SpreadAngle = Vector2.new(180, 180)
-		sparks.Drag = 4
-		sparks.Rate = 0
-		sparks.Parent = impactPart
-		sparks:Emit(14)
-
-		TweenService:Create(impactPart, fadeTweenInfo, {
-			Transparency = 1,
-			Size = Vector3.new(2.6, 2.6, 2.6),
+	if heavy then
+		local size = Vector3.new(radius * 2, radius, radius * 2)
+		local shell = Meshes.Make("Dome", size * 0.12, surface, palette.Core, folder)
+		TweenService:Create(shell, tween, {
+			Size = size, CFrame = surface * CFrame.new(0, radius / 2, 0), Transparency = 1,
 		}):Play()
-		TweenService:Create(impactLight, fadeTweenInfo, { Brightness = 0 }):Play()
 	end
+	local count = if heavy then FX.ArcCount * 2 else FX.ArcCount
+	for i = 1, count do
+		local theta = math.pi * 2 * (i + _rng:NextNumber(-0.3, 0.3)) / count
+		local tip = surface * (Vector3.new(math.sin(theta), _rng:NextNumber(0.03, 0.23), math.cos(theta))
+			* radius * _rng:NextNumber(0.65, 1.2))
+		filament(folder, point, tip, palette)
+	end
+end
 
-	task.delay(BOLT_LIFETIME + 0.05, function()
-		if vfxFolder.Parent then
-			vfxFolder:Destroy()
+function CombatVfxController.PlayWallJump(character: Model, point: Vector3, normal: Vector3)
+	local palette = getPalette(getLocalKarmaAlignment())
+	discharge(point, normal, FX.WallRadius, palette, false)
+	for _, name in { "LeftFoot", "RightFoot" } do
+		local foot = character:FindFirstChild(name)
+		if foot and foot:IsA("BasePart") then
+			local a = Instance.new("Attachment")
+			a.Position = Vector3.xAxis * foot.Size.X * 0.25
+			a.Parent = foot
+			local b = Instance.new("Attachment")
+			b.Position = -a.Position
+			b.Parent = foot
+			local trail = Instance.new("Trail")
+			trail.Color = ColorSequence.new(palette.Core, palette.Primary)
+			trail.LightEmission = 1
+			trail.Attachment0, trail.Attachment1 = a, b
+			trail.Lifetime = FX.ArcLifetime
+			trail.WidthScale = NumberSequence.new(1, 0)
+			trail.Transparency = NumberSequence.new(0.12, 1)
+			trail.Parent = a
+			sparks(a, palette, FX.SparkCount)
+			task.delay(FX.BootLifetime, function() trail.Enabled = false end)
+			Debris:AddItem(a, FX.BootLifetime + FX.ArcLifetime)
+			Debris:AddItem(b, FX.BootLifetime + FX.ArcLifetime)
 		end
-	end)
+	end
 end
 
-local function spawnImpactSparks(position: Vector3, parent: Instance, lifetime: number, isFinisher: boolean)
-	local flashSize = if isFinisher then 2.0 else 1.2
-	local impactPart = createVfxPart(
-		"AmpImpactFlash",
-		Vector3.new(flashSize, flashSize, flashSize),
-		CFrame.new(position),
-		BOLT_COLOR_CORE,
-		parent
-	)
-	impactPart.Shape = Enum.PartType.Ball
-
-	local impactLight = Instance.new("PointLight")
-	impactLight.Color = if isFinisher then AMP_FINISHER_COLOR else BOLT_COLOR_OUTER
-	impactLight.Brightness = if isFinisher then 6 else 3.5
-	impactLight.Range = if isFinisher then 18 else 12
-	impactLight.Parent = impactPart
-
-	local sparks = Instance.new("ParticleEmitter")
-	sparks.Color = ColorSequence.new(BOLT_COLOR_CORE, BOLT_COLOR_OUTER)
-	sparks.LightEmission = 1
-	sparks.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, if isFinisher then 0.45 else 0.30),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	sparks.Lifetime = NumberRange.new(0.10, 0.22)
-	sparks.Speed = NumberRange.new(10, if isFinisher then 28 else 20)
-	sparks.SpreadAngle = Vector2.new(180, 180)
-	sparks.Drag = 4
-	sparks.Rate = 0
-	sparks.Parent = impactPart
-	sparks:Emit(if isFinisher then 20 else 12)
-
-	local tweenInfo = TweenInfo.new(lifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	TweenService:Create(impactPart, tweenInfo, {
-		Transparency = 1,
-		Size = Vector3.new(flashSize * 1.8, flashSize * 1.8, flashSize * 1.8),
-	}):Play()
-	TweenService:Create(impactLight, tweenInfo, { Brightness = 0 }):Play()
-end
-
-local function applyHitFlash(targetModel: Model, lifetime: number, isFinisher: boolean)
+local function applyHitFlash(targetModel: Model, lifetime: number, isFinisher: boolean, palette: KarmaPalette)
 	if not targetModel.Parent then
 		return
 	end
@@ -284,8 +224,8 @@ local function applyHitFlash(targetModel: Model, lifetime: number, isFinisher: b
 	local highlight = Instance.new("Highlight")
 	highlight.Name = "AmpHitFlashHighlight"
 	highlight.Adornee = targetModel
-	highlight.FillColor = if isFinisher then AMP_FINISHER_COLOR else BOLT_COLOR_OUTER
-	highlight.OutlineColor = BOLT_COLOR_CORE
+	highlight.FillColor = if isFinisher then palette.Secondary else palette.Primary
+	highlight.OutlineColor = palette.Core
 	highlight.FillTransparency = if isFinisher then 0.15 else 0.30
 	highlight.OutlineTransparency = 0
 	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
@@ -305,193 +245,51 @@ local function applyHitFlash(targetModel: Model, lifetime: number, isFinisher: b
 end
 
 local function renderAmpMeleeVfx(
-	origin: Vector3,
-	forward: Vector3,
-	comboStep: number,
-	hitPositions: { Vector3 }?,
-	hitTargets: { Model }?
+	origin: Vector3, forward: Vector3, comboStep: number,
+	hitPositions: { Vector3 }?, hitTargets: { Model }?, alignment: KarmaAlignment?
 )
-	local isFinisher = comboStep >= 3
-	local lifetime = if isFinisher then 0.24 else 0.18
-	local arcRadius = if isFinisher then 4.8 else 3.6
-	local arcSpanDeg = if isFinisher then 145 else 110
-	local rollDeg = if comboStep == 1 then 24 elseif comboStep == 2 then -24 else 0
-	local thickness = if isFinisher then 0.38 else 0.22
-	local outerColor = if isFinisher then AMP_FINISHER_COLOR else BOLT_COLOR_OUTER
-
-	local parentContainer: Instance = workspace.CurrentCamera or workspace
-	local vfxFolder = Instance.new("Folder")
-	vfxFolder.Name = "AmpSlashVfx"
-	vfxFolder.Parent = parentContainer
-
-	local flatForward = Vector3.new(forward.X, 0, forward.Z)
-	local dir = if flatForward.Magnitude > 1e-3 then flatForward.Unit else Vector3.new(0, 0, -1)
-	local baseCFrame = CFrame.lookAt(origin + Vector3.new(0, 0.3, 0), origin + Vector3.new(0, 0.3, 0) + dir)
-		* CFrame.Angles(0, 0, math.rad(rollDeg))
-
-	local segments = if isFinisher then 9 else 7
-	local halfSpan = math.rad(arcSpanDeg * 0.5)
-	local points: { Vector3 } = table.create(segments + 1)
-
-	for i = 0, segments do
-		local alpha = i / segments
-		local angle = -halfSpan + (alpha * halfSpan * 2)
-		local localPos = Vector3.new(math.sin(angle) * arcRadius, 0, -math.cos(angle) * arcRadius)
-		points[i + 1] = baseCFrame:PointToWorldSpace(localPos)
+	local palette = getPalette(alignment)
+	local heavy = comboStep == 3
+	local sign = if comboStep == 2 then -1 else 1
+	local tilt = if heavy then 78 else FX.SlashTilt * sign
+	local base = CFrame.lookAlong(origin, forward) * CFrame.Angles(0, 0, math.rad(tilt))
+	local folder = transient("AmpSlash", FX.SlashLifetime + FX.FinisherDelay)
+	local sweep = math.rad(FX.SlashSweep) * sign
+	local radius = FX.SlashRadius * (if heavy then 1.32 else 1)
+	local function sweepBlade()
+		if not folder.Parent then return end
+		for i = 1, if heavy then 4 else 2 do
+			local outer = i % 2 == 1
+			local plane = base * CFrame.Angles(0, 0, if i > 2 then -0.34 else 0)
+			local span = radius * (if outer then 2 else 1.86)
+			local size = Vector3.new(span, radius * (if outer then 0.28 else 0.12), radius * 0.9)
+			local start = plane * CFrame.Angles(0, -sweep, 0) * CFrame.new(0, 0, -radius * 0.54)
+			local finish = plane * CFrame.Angles(0, sweep, 0) * CFrame.new(0, 0, -radius * 0.74)
+			local arc = Meshes.Make("Crescent", size, start, if outer then palette.Primary else palette.Core, folder)
+			TweenService:Create(arc, TweenInfo.new(FX.SlashLifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ CFrame = finish, Size = size * 1.14, Transparency = 1 }):Play()
+		end
 	end
-
-	local fadeTweenInfo = TweenInfo.new(lifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-
-	if isFinisher then
-		local slamPoint = if hitPositions and #hitPositions > 0
-			then hitPositions[1]
-			else (origin + dir * 4.5)
-		local groundPos = Vector3.new(slamPoint.X, origin.Y - 2.6, slamPoint.Z)
-
-		local ringFolder = Instance.new("Folder")
-		ringFolder.Name = "FinisherShockwaveVfx"
-		ringFolder.Parent = parentContainer
-
-		local ring = createVfxPart(
-			"FinisherShockwaveRing",
-			Vector3.new(0.18, 2.4, 2.4),
-			CFrame.new(groundPos) * CFrame.Angles(0, 0, math.rad(90)),
-			AMP_FINISHER_COLOR,
-			ringFolder
-		)
-		ring.Shape = Enum.PartType.Cylinder
-		ring.Transparency = 0.12
-
-		local coreDisc = createVfxPart(
-			"FinisherShockwaveCore",
-			Vector3.new(0.24, 1.4, 1.4),
-			CFrame.new(groundPos + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			BOLT_COLOR_CORE,
-			ringFolder
-		)
-		coreDisc.Shape = Enum.PartType.Cylinder
-		coreDisc.Transparency = 0.05
-
-		local slamLight = Instance.new("PointLight")
-		slamLight.Color = AMP_FINISHER_COLOR
-		slamLight.Brightness = 7
-		slamLight.Range = 22
-		slamLight.Parent = coreDisc
-
-		local radialSparks = Instance.new("ParticleEmitter")
-		radialSparks.Color = ColorSequence.new(BOLT_COLOR_CORE, BOLT_COLOR_OUTER)
-		radialSparks.LightEmission = 1
-		radialSparks.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.48),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		radialSparks.Lifetime = NumberRange.new(0.14, 0.26)
-		radialSparks.Speed = NumberRange.new(18, 36)
-		radialSparks.SpreadAngle = Vector2.new(85, 85)
-		radialSparks.Drag = 4
-		radialSparks.Rate = 0
-		radialSparks.Parent = coreDisc
-		radialSparks:Emit(24)
-
-		local ringTween = TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		TweenService:Create(ring, ringTween, {
-			Size = Vector3.new(0.08, 14, 14),
-			Transparency = 1,
-		}):Play()
-		TweenService:Create(coreDisc, ringTween, {
-			Size = Vector3.new(0.10, 9.5, 9.5),
-			Transparency = 1,
-		}):Play()
-		TweenService:Create(slamLight, ringTween, { Brightness = 0 }):Play()
-
-		task.delay(0.32, function()
-			if ringFolder.Parent then
-				ringFolder:Destroy()
-			end
+	task.delay(if heavy then FX.FinisherDelay / 2 else 0, sweepBlade)
+	for _, target in hitTargets or {} do
+		applyHitFlash(target, FX.SlashLifetime, heavy, palette)
+	end
+	for _, pos in hitPositions or {} do
+		discharge(pos, -forward, FX.ImpactRadius, palette, false)
+	end
+	if heavy then
+		local center = if hitPositions and hitPositions[1] then hitPositions[1] else origin + forward * radius
+		local params = RaycastParams.new()
+		params.RespectCanCollide = true
+		local exclude: { Instance } = {}
+		for _, target in hitTargets or {} do table.insert(exclude, target) end
+		params.FilterDescendantsInstances = exclude
+		local ground = workspace:Raycast(center, -Vector3.yAxis * FX.SlamRadius, params)
+		task.delay(FX.FinisherDelay, function()
+			discharge(if ground then ground.Position else center, if ground then ground.Normal else Vector3.yAxis,
+				FX.SlamRadius, palette, true)
 		end)
 	end
-
-	for i = 1, segments do
-		local p0 = points[i]
-		local p1 = points[i + 1]
-		local segLen = (p1 - p0).Magnitude
-		if segLen > 1e-3 then
-			local mid = (p0 + p1) * 0.5
-			local segCFrame = CFrame.lookAt(mid, p1)
-
-			local outerSeg = createVfxPart(
-				"SlashOuter",
-				Vector3.new(thickness, thickness * 0.45, segLen + 0.12),
-				segCFrame,
-				outerColor,
-				vfxFolder
-			)
-			outerSeg.Transparency = 0.2
-
-			local coreSeg = createVfxPart(
-				"SlashCore",
-				Vector3.new(thickness * 0.42, thickness * 0.25, segLen + 0.06),
-				segCFrame,
-				BOLT_COLOR_CORE,
-				vfxFolder
-			)
-			coreSeg.Transparency = 0
-
-			TweenService:Create(outerSeg, fadeTweenInfo, {
-				Transparency = 1,
-				Size = Vector3.new(0.05, 0.05, segLen),
-			}):Play()
-
-			TweenService:Create(coreSeg, fadeTweenInfo, {
-				Transparency = 1,
-				Size = Vector3.new(0.02, 0.02, segLen),
-			}):Play()
-		end
-	end
-
-	if isFinisher then
-		local centerLightPart = createVfxPart(
-			"FinisherFlash",
-			Vector3.new(0.8, 0.8, 0.8),
-			CFrame.new(origin + dir * 2.5),
-			BOLT_COLOR_CORE,
-			vfxFolder
-		)
-		centerLightPart.Shape = Enum.PartType.Ball
-		centerLightPart.Transparency = 0.4
-
-		local light = Instance.new("PointLight")
-		light.Color = AMP_FINISHER_COLOR
-		light.Brightness = 5
-		light.Range = 16
-		light.Parent = centerLightPart
-
-		TweenService:Create(centerLightPart, fadeTweenInfo, {
-			Transparency = 1,
-			Size = Vector3.new(3.2, 3.2, 3.2),
-		}):Play()
-		TweenService:Create(light, fadeTweenInfo, { Brightness = 0 }):Play()
-	end
-
-	if hitPositions then
-		for _, hitPos in hitPositions do
-			spawnImpactSparks(hitPos, vfxFolder, lifetime, isFinisher)
-		end
-	end
-
-	if hitTargets then
-		for _, targetModel in hitTargets do
-			if typeof(targetModel) == "Instance" and targetModel:IsA("Model") then
-				applyHitFlash(targetModel, lifetime, isFinisher)
-			end
-		end
-	end
-
-	task.delay(lifetime + 0.06, function()
-		if vfxFolder.Parent then
-			vfxFolder:Destroy()
-		end
-	end)
 end
 
 local function getCasterHandPosition(player: Player, isRight: boolean): Vector3?
@@ -917,29 +715,31 @@ local function renderEnemyWindupVfx(targetModel: Model, duration: number)
 	task.delay(duration, cleanup)
 end
 
-local function renderElectricExplosionVfx(origin: Vector3, radius: number)
+local function renderElectricExplosionVfx(origin: Vector3, radius: number, alignment: KarmaAlignment?)
+	local palette = getPalette(alignment)
+	discharge(origin, Vector3.yAxis, radius, palette, true)
 	local lifetime = 0.38
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local folder = Instance.new("Folder")
 	folder.Name = "ElectricExplosionVfx"
 	folder.Parent = parentContainer
 
-	local shockwave = createVfxPart("ShockwaveSphere", Vector3.new(2, 2, 2), CFrame.new(origin), BOLT_COLOR_OUTER, folder)
+	local shockwave = createVfxPart("ShockwaveSphere", Vector3.new(2, 2, 2), CFrame.new(origin), palette.Primary, folder)
 	shockwave.Shape = Enum.PartType.Ball
 	shockwave.Transparency = 0.2
 
-	local coreFlash = createVfxPart("ExplosionCore", Vector3.new(3, 3, 3), CFrame.new(origin), BOLT_COLOR_CORE, folder)
+	local coreFlash = createVfxPart("ExplosionCore", Vector3.new(3, 3, 3), CFrame.new(origin), palette.Core, folder)
 	coreFlash.Shape = Enum.PartType.Ball
 	coreFlash.Transparency = 0
 
 	local light = Instance.new("PointLight")
-	light.Color = BOLT_COLOR_OUTER
+	light.Color = palette.Primary
 	light.Brightness = 8
 	light.Range = math.max(radius * 2, 24)
 	light.Parent = coreFlash
 
 	local sparks = Instance.new("ParticleEmitter")
-	sparks.Color = ColorSequence.new(BOLT_COLOR_CORE, BOLT_COLOR_OUTER)
+	sparks.Color = ColorSequence.new(palette.Core, palette.Primary)
 	sparks.LightEmission = 1
 	sparks.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.65),
@@ -977,6 +777,7 @@ end
 
 local function renderLightningImpactVfx(hitPosition: Vector3, alignment: KarmaAlignment?)
 	local palette = getPalette(alignment)
+	discharge(hitPosition, Vector3.yAxis, FX.ImpactRadius, palette, false)
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local vfxFolder = Instance.new("Folder")
 	vfxFolder.Name = "LightningImpactVfx"
@@ -1039,6 +840,7 @@ local function spawnBoltProjectile(
 		return
 	end
 	local palette = getPalette(alignment)
+	discharge(origin, direction.Unit, FX.MuzzleRadius, palette, false)
 	local unitDir = direction.Unit
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 
@@ -1068,10 +870,10 @@ local function spawnBoltProjectile(
 	folder.Parent = parentContainer
 
 	local startCf = CFrame.lookAt(origin, origin + unitDir)
-	local core = createVfxPart("BoltCore", Vector3.new(0.22, 0.22, 2.4), startCf, palette.Core, folder)
-	core.Transparency = 0
-	local outer = createVfxPart("BoltOuter", Vector3.new(0.42, 0.42, 2.6), startCf, palette.Primary, folder)
-	outer.Transparency = 0.45
+	local width, length = FX.BoltWidth, FX.BoltLength
+	local core = Meshes.Make("Filament", Vector3.new(width, width, length), startCf, palette.Core, folder)
+	local outer = Meshes.Make("Filament", Vector3.new(width * 1.25, width * 1.25, length), startCf, palette.Primary, folder)
+	outer.Transparency = 0.32
 
 	local light = Instance.new("PointLight")
 	light.Color = palette.Light
@@ -1180,7 +982,8 @@ local function spawnBoltProjectile(
 	end
 end
 
-local function renderSkeletonFlashVfx(targetModel: Model)
+local function renderSkeletonFlashVfx(targetModel: Model, alignment: KarmaAlignment?)
+	local palette = getPalette(alignment)
 	if not targetModel.Parent then
 		return
 	end
@@ -1195,7 +998,7 @@ local function renderSkeletonFlashVfx(targetModel: Model)
 	highlight.Adornee = targetModel
 	highlight.FillColor = Color3.fromRGB(8, 10, 16)
 	highlight.FillTransparency = 0.15
-	highlight.OutlineColor = Color3.fromRGB(200, 240, 255)
+	highlight.OutlineColor = palette.Primary
 	highlight.OutlineTransparency = 0.05
 	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.Parent = targetModel
@@ -1205,7 +1008,7 @@ local function renderSkeletonFlashVfx(targetModel: Model)
 	boneFolder.Name = "SkeletonXrayBones"
 	boneFolder.Parent = parentContainer
 
-	local boneColor = Color3.fromRGB(235, 250, 255)
+	local boneColor = palette.Core
 	local function addBone(part: BasePart, size: Vector3, offset: CFrame?)
 		local box = Instance.new("BoxHandleAdornment")
 		box.Name = "Bone_" .. part.Name
@@ -1286,6 +1089,7 @@ local function renderShockwaveVfx(origin: Vector3, direction: Vector3, maxRange:
 		return
 	end
 	local palette = getPalette(alignment)
+	discharge(origin, direction.Unit, FX.ImpactRadius, palette, false)
 	local unitDir = direction.Unit
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local folder = Instance.new("Folder")
@@ -1340,23 +1144,15 @@ local function renderShockwaveVfx(origin: Vector3, direction: Vector3, maxRange:
 			end
 			local startPos = origin + unitDir * 1.5
 			local endPos = origin + unitDir * travelDist
-			local ringStartCf = CFrame.lookAt(startPos, startPos + unitDir) * CFrame.Angles(0, math.rad(90), 0)
-			local ringEndCf = CFrame.lookAt(endPos, endPos + unitDir) * CFrame.Angles(0, math.rad(90), 0)
-
-			local ring = createVfxPart(
-				"ShockwaveRing_" .. tostring(i),
-				Vector3.new(0.22, startDiam, startDiam),
-				ringStartCf,
-				ringColor,
-				folder
-			)
-			ring.Shape = Enum.PartType.Cylinder
-			ring.Transparency = 0.15
+			local ringStartCf = surfaceFrame(startPos, unitDir)
+			local ringEndCf = surfaceFrame(endPos, unitDir)
+			local ring = Meshes.Make("Ripple", Vector3.new(startDiam, 0.32, startDiam), ringStartCf, ringColor, folder)
+			ring.Transparency = 0.08
 
 			local tweenInfo = TweenInfo.new(ringDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 			TweenService:Create(ring, tweenInfo, {
 				CFrame = ringEndCf,
-				Size = Vector3.new(0.08, endDiam, endDiam),
+				Size = Vector3.new(endDiam, endDiam * 0.14, endDiam),
 				Transparency = 1,
 			}):Play()
 		end)
@@ -1417,6 +1213,7 @@ local function startThrusterVfx(casterUserId: number, alignment: KarmaAlignment?
 
 	for _, target in handTargets do
 		local handPart = target.Part
+		discharge(handPart.Position, -Vector3.yAxis, FX.JetRadius, palette, false)
 		local att = Instance.new("Attachment")
 		att.Name = "ThrusterJetAtt"
 		att.Position = target.Offset
@@ -1477,25 +1274,15 @@ end
 
 local function renderThunderDropImpactVfx(origin: Vector3, radius: number, alignment: KarmaAlignment?)
 	local palette = getPalette(alignment)
+	discharge(origin - Vector3.yAxis * 2.4, Vector3.yAxis, radius, palette, true)
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local folder = Instance.new("Folder")
 	folder.Name = "ThunderDropImpactVfx"
 	folder.Parent = parentContainer
 
 	local groundPos = origin - Vector3.new(0, 2.4, 0)
-	local ring = createVfxPart(
-		"ThunderDropRing",
-		Vector3.new(0.28, 3.0, 3.0),
-		CFrame.new(groundPos) * CFrame.Angles(0, 0, math.rad(90)),
-		palette.Primary,
-		folder
-	)
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Transparency = 0.08
-
-	local dome = createVfxPart("ThunderDropDome", Vector3.new(3, 3, 3), CFrame.new(origin), palette.Core, folder)
-	dome.Shape = Enum.PartType.Ball
-	dome.Transparency = 0.15
+	local ring = Meshes.Make("Ripple", Vector3.one, CFrame.new(groundPos), palette.Primary, folder)
+	local dome = Meshes.Make("Dome", Vector3.one, CFrame.new(origin), palette.Core, folder)
 
 	local light = Instance.new("PointLight")
 	light.Color = palette.Light
@@ -1520,7 +1307,7 @@ local function renderThunderDropImpactVfx(origin: Vector3, radius: number, align
 
 	local tweenInfo = TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(ring, tweenInfo, {
-		Size = Vector3.new(0.10, radius * 2.0, radius * 2.0),
+		Size = Vector3.new(radius * 2, radius * 0.25, radius * 2),
 		Transparency = 1,
 	}):Play()
 	TweenService:Create(dome, tweenInfo, {
@@ -1647,6 +1434,7 @@ end
 
 local function renderGrenadeDetonateVfx(origin: Vector3, radius: number, alignment: KarmaAlignment?)
 	local palette = getPalette(alignment)
+	discharge(origin, Vector3.yAxis, radius, palette, true)
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local folder = Instance.new("Folder")
 	folder.Name = "ShockGrenadeDetonateVfx"
@@ -1686,9 +1474,7 @@ local function renderGrenadeDetonateVfx(origin: Vector3, radius: number, alignme
 		local dir = Vector3.new(_rng:NextNumber(-1, 1), _rng:NextNumber(-0.3, 0.9), _rng:NextNumber(-1, 1)).Unit
 		local arcLen = radius * _rng:NextNumber(0.55, 0.9)
 		local pEnd = origin + dir * arcLen
-		local mid = (origin + pEnd) * 0.5
-		local arc = createVfxPart("GrenadeArc_" .. tostring(i), Vector3.new(0.16, 0.16, arcLen), CFrame.lookAt(mid, pEnd), BOLT_COLOR_CORE, folder)
-		TweenService:Create(arc, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
+		filament(folder, origin, pEnd, palette)
 	end
 
 	local tweenInfo = TweenInfo.new(0.34, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -1751,6 +1537,7 @@ local function startGrindVfx(casterUserId: number, alignment: KarmaAlignment?)
 	end
 
 	for _, target in targets do
+		discharge(target.Part.Position, Vector3.yAxis, FX.JetRadius, palette, false)
 		local att = Instance.new("Attachment")
 		att.Name = "GrindSparkAtt"
 		att.Position = target.Offset
@@ -1803,9 +1590,9 @@ local function spawnIonicVortexVfx(
 	folder.Name = "IonicVortexFunnelVfx"
 	folder.Parent = parentContainer
 
-	local corePart = createVfxPart("VortexCore", Vector3.new(2.2, 28, 2.2), CFrame.new(origin + Vector3.new(0, 14, 0)), palette.Core, folder)
-	corePart.Shape = Enum.PartType.Cylinder
-	corePart.Transparency = 0.35
+	local size = Vector3.new(FX.HelixDiameter, FX.HelixHeight, FX.HelixDiameter)
+	local corePart = Meshes.Make("Helix", size, CFrame.new(origin), palette.Primary, folder)
+	local inner = Meshes.Make("Helix", size * Vector3.new(0.79, 1, 0.79), CFrame.new(origin), palette.Core, folder)
 
 	local light = Instance.new("PointLight")
 	light.Color = palette.Light
@@ -1826,23 +1613,6 @@ local function spawnIonicVortexVfx(
 	sparks.SpreadAngle = Vector2.new(45, 45)
 	sparks.Rate = 65
 	sparks.Parent = corePart
-
-	local rings: { { Part: Part, Height: number, Radius: number, Speed: number } } = {}
-	for i = 1, 8 do
-		local alpha = (i - 1) / 7
-		local h = 1.5 + alpha * 26
-		local diam = 3.5 + alpha * 13.5
-		local ring = createVfxPart(
-			"VortexRing_" .. tostring(i),
-			Vector3.new(0.45, diam, diam),
-			CFrame.new(origin + Vector3.new(0, h, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			if i % 2 == 0 then palette.Primary else palette.Secondary,
-			folder
-		)
-		ring.Shape = Enum.PartType.Cylinder
-		ring.Transparency = 0.42 + alpha * 0.25
-		table.insert(rings, { Part = ring, Height = h, Radius = diam * 0.5, Speed = 8 + i * 1.4 })
-	end
 
 	local pos = origin
 	local startTime = os.clock()
@@ -1872,13 +1642,8 @@ local function spawnIonicVortexVfx(
 		end
 		pos += unitDir * speed * dt
 		local t = os.clock() - startTime
-		corePart.CFrame = CFrame.new(pos + Vector3.new(0, 14, 0)) * CFrame.Angles(0, t * 10, math.rad(90))
-		for idx, r in rings do
-			local wobbleX = math.sin(t * r.Speed + idx) * (0.4 + idx * 0.12)
-			local wobbleZ = math.cos(t * r.Speed + idx) * (0.4 + idx * 0.12)
-			r.Part.CFrame = CFrame.new(pos + Vector3.new(wobbleX, r.Height, wobbleZ))
-				* CFrame.Angles(math.sin(t * 6 + idx) * 0.14, t * r.Speed, math.rad(90))
-		end
+		corePart.CFrame = CFrame.new(pos + Vector3.yAxis * FX.HelixHeight / 2) * CFrame.Angles(0, t * FX.HelixSpeed, 0)
+		inner.CFrame = corePart.CFrame * CFrame.Angles(0, -t * FX.HelixSpeed * 2, 0)
 		if t > (CombatConfig.IonicVortex.Duration + 1.5) then
 			cleanup()
 		end
@@ -1889,6 +1654,7 @@ end
 
 local function renderIonicVortexEndVfx(origin: Vector3, alignment: KarmaAlignment?)
 	local palette = getPalette(alignment)
+	discharge(origin, Vector3.yAxis, FX.SlamRadius, palette, true)
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local folder = Instance.new("Folder")
 	folder.Name = "IonicVortexEndVfx"
@@ -1920,6 +1686,7 @@ end
 local function startKineticGrabVfx(casterUserId: number, targetPart: BasePart, alignment: KarmaAlignment?)
 	cleanupKineticVfx(casterUserId)
 	local palette = getPalette(alignment)
+	discharge(targetPart.Position, Vector3.yAxis, FX.TetherRadius, palette, false)
 	local player = Players:GetPlayerByUserId(casterUserId)
 	local character = if player then player.Character else nil
 	if not character or not targetPart.Parent then
@@ -2007,6 +1774,7 @@ end
 
 local function renderKineticThrowVfx(origin: Vector3, targetPart: BasePart?, alignment: KarmaAlignment?)
 	local palette = getPalette(alignment)
+	discharge(origin, Vector3.yAxis, FX.TetherRadius, palette, false)
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local folder = Instance.new("Folder")
 	folder.Name = "KineticThrowVfx"
@@ -2172,6 +1940,7 @@ end
 
 local function renderLightningTetherVfx(casterUserId: number, hitPosition: Vector3, alignment: KarmaAlignment?)
 	local palette = getPalette(alignment)
+	discharge(hitPosition, Vector3.yAxis, FX.TetherRadius, palette, false)
 	local player = Players:GetPlayerByUserId(casterUserId)
 	local character = if player then player.Character else nil
 	local hand: BasePart? = if character
@@ -2214,6 +1983,7 @@ local function renderLightningTetherVfx(casterUserId: number, hitPosition: Vecto
 	beam.Width1 = 0.16
 	beam.Parent = folder
 
+	local arc = Meshes.Make("Filament", Vector3.one, anchor.CFrame, palette.Core, folder)
 	local maxDur = CombatConfig.LightningTether.MaxPullDuration
 	local startTime = os.clock()
 	local conn: RBXScriptConnection
@@ -2233,6 +2003,12 @@ local function renderLightningTetherVfx(casterUserId: number, hitPosition: Vecto
 		if not hand.Parent or not folder.Parent or (os.clock() - startTime) >= maxDur then
 			cleanup()
 			return
+		end
+		local span = (hitPosition - hand.Position).Magnitude
+		if span > 0.01 then
+			local width = math.min(span * 0.25, FX.BoltWidth)
+			arc.Size = Vector3.new(width, width, span)
+			arc.CFrame = CFrame.lookAt((hitPosition + hand.Position) / 2, hitPosition)
 		end
 		beam.CurveSize0 = _rng:NextNumber(-1.2, 1.2)
 		beam.CurveSize1 = _rng:NextNumber(-1.2, 1.2)
@@ -2290,7 +2066,7 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 			and typeof(payload.TargetModel) == "Instance"
 			and payload.TargetModel:IsA("Model")
 		then
-			renderSkeletonFlashVfx(payload.TargetModel)
+			renderSkeletonFlashVfx(payload.TargetModel, payload.KarmaAlignment)
 		end
 	elseif payload.ActionId == "Shockwave" then
 		if payload.Origin and payload.Direction then
@@ -2389,12 +2165,13 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		cleanupDrainVfx(payload.CasterUserId)
 	elseif payload.ActionId == "ElectricExplosion" then
 		if payload.Origin then
-			renderElectricExplosionVfx(payload.Origin, payload.Radius or 16)
+			renderElectricExplosionVfx(payload.Origin, payload.Radius or 16, payload.KarmaAlignment)
 		end
 	end
 end
 
 function CombatVfxController.Start(stateSyncRemote: RemoteEvent, vfxBroadcastRemote: RemoteEvent)
+	task.spawn(Meshes.Preload)
 	table.insert(_connections, stateSyncRemote.OnClientEvent:Connect(onStateSync))
 	table.insert(_connections, vfxBroadcastRemote.OnClientEvent:Connect(onVfxBroadcast))
 	table.insert(

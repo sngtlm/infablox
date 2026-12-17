@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local CombatConfig = require(ReplicatedStorage.Combat.Config.CombatConfig)
 local CombatTypes = require(ReplicatedStorage.Combat.Types.CombatTypes)
+local CombatSfxController = require(script.Parent.CombatSfxController)
 local CombatVfxController = require(script.Parent.CombatVfxController)
 
 export type CombatActionId = CombatTypes.CombatActionId
@@ -738,6 +739,8 @@ local function tryWallJump()
 	root.AssemblyLinearVelocity = normal * cfg.WallJumpPushVelocity + Vector3.yAxis * cfg.WallJumpUpVelocity
 		+ along * move:Dot(along) * cfg.WallJumpAlongVelocity
 	player:SetAttribute("LastWallJumpTime", now)
+	CombatVfxController.PlayWallJump(character, hit.Position, hit.Normal)
+	CombatSfxController.PlayWallJump(hit.Position)
 end
 
 local function onTraversalHeartbeat(dt: number)

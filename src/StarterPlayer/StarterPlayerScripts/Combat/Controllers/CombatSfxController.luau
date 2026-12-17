@@ -864,6 +864,10 @@ local function preloadAudioAssets()
 	end
 end
 
+function CombatSfxController.PlayWallJump(position: Vector3)
+	playOneShot(CombatConfig.Audio.WallJump, "WallJump", Players.LocalPlayer.UserId, nil, position)
+end
+
 function CombatSfxController.PlayLocalLightningCast(origin: Vector3?)
 	local localPlayer = Players.LocalPlayer
 	if not localPlayer then

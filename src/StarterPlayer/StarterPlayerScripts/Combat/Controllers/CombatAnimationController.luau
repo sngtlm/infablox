@@ -112,7 +112,7 @@ local function playCustomAnimation(casterUserId: number, animKey: string, durati
 		end
 		track.Priority = Enum.AnimationPriority.Action
 		local speed = if duration and duration > 0 and track.Length > 0 then track.Length / duration else 1
-		track:Play(0.06, 1, speed)
+		track:Play(if string.sub(animKey, 1, 8) == "AmpSwing" then CombatConfig.ElectricVfx.ComboFade else 0.06, 1, speed)
 		return true
 	end
 	anim:Destroy()
@@ -787,7 +787,7 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		state.ActionStart = now
 		state.ActionDuration = MELEE_DURATIONS[step] or 0.28
 		local animKey = "AmpSwing" .. tostring(step)
-		state.UsingCustomAnim = playCustomAnimation(payload.CasterUserId, animKey, nil)
+		state.UsingCustomAnim = playCustomAnimation(payload.CasterUserId, animKey, state.ActionDuration)
 	elseif payload.ActionId == "DrainStart" then
 		state.Action = "Drain"
 		state.ActionStart = now
