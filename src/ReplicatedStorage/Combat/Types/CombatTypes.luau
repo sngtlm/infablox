@@ -287,6 +287,8 @@ export type ParkourConfig = {
 	MantleDuration: number,
 	LedgeHopUpVelocity: number,
 	LedgeHopCooldown: number,
+	LedgeJumpWindup: number,
+	LedgeGrabSettleTime: number,
 	ShimmySpeed: number,
 }
 

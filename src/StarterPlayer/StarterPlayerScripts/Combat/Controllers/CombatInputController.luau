@@ -42,6 +42,11 @@ local _grindT: number = 0
 local _grindSign: number = 1
 local _grindRegrabReadyAt: number = 0
 local _isLedgeHanging: boolean = false
+local _isLedgeWindingUp: boolean = false
+local _ledgeWindupElapsed: number = 0
+local _ledgeWindupAction: "Hop" | "Mantle" = "Hop"
+local _ledgeSettleUntil: number = 0
+local _thrusterBlockedUntilSpaceRelease: boolean = false
 local _isMantling: boolean = false
 local _ledgeWallNormal: Vector3 = Vector3.zAxis
 local _ledgeTopPos: Vector3 = Vector3.zero
@@ -478,10 +483,13 @@ local function releaseLedge(cooldownSec: number)
 		return
 	end
 	_isLedgeHanging = false
+	_isLedgeWindingUp = false
+	_ledgeWindupElapsed = 0
 	_parkourCooldownUntil = os.clock() + cooldownSec
 	local lp = Players.LocalPlayer
 	if lp then
 		lp:SetAttribute("IsLedgeHanging", false)
+		lp:SetAttribute("IsLedgeWindingUp", false)
 	end
 end
 
@@ -518,23 +526,45 @@ local function performLedgeHopUp(root: BasePart)
 	local wallNormal = _ledgeWallNormal
 
 	_isLedgeHanging = false
+	_isLedgeWindingUp = false
+	_ledgeWindupElapsed = 0
 	_parkourCooldownUntil = now + cfg.LedgeHopCooldown
 	_minLedgeGrabY = prevTopY + 1.4
-	_minLedgeGrabUntil = now + 0.65
+	_minLedgeGrabUntil = now + 0.75
 
 	local lp = Players.LocalPlayer
 	if lp then
 		lp:SetAttribute("IsLedgeHanging", false)
+		lp:SetAttribute("IsLedgeWindingUp", false)
 	end
 
 	-- Clear the overhanging sill/lintel lip cleanly outward before launching straight up
-	local launchPos = root.Position + wallNormal * 0.72 + Vector3.new(0, 0.25, 0)
+	local launchPos = _ledgeHangPos + wallNormal * 0.72 + Vector3.new(0, 0.25, 0)
 	root.CFrame = CFrame.lookAt(launchPos, launchPos - wallNormal)
 	root.AssemblyLinearVelocity = Vector3.new(0, cfg.LedgeHopUpVelocity, 0) + (wallNormal * 1.0)
 end
 
+local function startLedgeJumpWindup(character: Model)
+	if not _isLedgeHanging or _isLedgeWindingUp then
+		return
+	end
+	if os.clock() < _ledgeSettleUntil then
+		return
+	end
+	_isLedgeWindingUp = true
+	_ledgeWindupElapsed = 0
+	_ledgeWindupAction = if canMantleAt(character, _ledgeTopPos, _ledgeWallNormal) then "Mantle" else "Hop"
+	_thrusterBlockedUntilSpaceRelease = true
+	local lp = Players.LocalPlayer
+	if lp then
+		lp:SetAttribute("IsLedgeWindingUp", true)
+	end
+end
+
 local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 	_isLedgeHanging = false
+	_isLedgeWindingUp = false
+	_ledgeWindupElapsed = 0
 	_isMantling = true
 	_mantleElapsed = 0
 	_mantleStartPos = root.Position
@@ -550,6 +580,7 @@ local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 	local lp = Players.LocalPlayer
 	if lp then
 		lp:SetAttribute("IsLedgeHanging", false)
+		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("IsMantling", true)
 	end
 end
@@ -559,12 +590,13 @@ local function detectLedgeAt(
 	origin: Vector3,
 	lookDir: Vector3,
 	minTopY: number?,
-	maxTopY: number?
+	maxTopY: number?,
+	requireClimbLedgeOrMantle: boolean?
 ): (Vector3?, Vector3?, Vector3?)
 	local cfg = CombatConfig.Parkour
 	local rayParams = makeParkourRayParams(character)
 
-	-- Multi-height forward wall detection so thin belts/sills and main walls are caught reliably
+	-- Multi-height forward wall detection so thin sills and main walls are caught reliably
 	local wallHit = workspace:Raycast(origin + Vector3.new(0, 2.1, 0), lookDir * cfg.WallDetectDistance, rayParams)
 	if not wallHit then
 		wallHit = workspace:Raycast(origin + Vector3.new(0, 1.0, 0), lookDir * cfg.WallDetectDistance, rayParams)
@@ -587,7 +619,7 @@ local function detectLedgeAt(
 	local probeStartY = probeMaxY + 0.75
 	local probeDist = math.max(2.0, probeStartY - probeMinY + 0.75)
 
-	-- Probe outer-to-inner along the wall normal so protruding sills, belts, balconies, and parapets all register
+	-- Probe outer-to-inner along the wall normal so protruding sills, balconies, and parapets all register
 	local depthOffsets = { 0.95, 0.45, -0.35, -1.05 }
 	local bestTopHit: RaycastResult? = nil
 	local bestScore = -math.huge
@@ -603,10 +635,15 @@ local function detectLedgeAt(
 				local gapCheck = workspace:Raycast(topHit.Position + Vector3.new(0, 0.15, 0), Vector3.new(0, 0.45, 0), rayParams)
 				if not gapCheck then
 					local isTagged = CollectionService:HasTag(topHit.Instance, "ClimbLedge")
-					local score = (if isTagged then 10 else 0) + (hitY - probeMinY) * 0.25
-					if score > bestScore then
-						bestScore = score
-						bestTopHit = topHit
+					local isValid = isTagged
+						or (not requireClimbLedgeOrMantle)
+						or canMantleAt(character, topHit.Position, flatNormal)
+					if isValid then
+						local score = (if isTagged then 10 else 0) + (hitY - probeMinY) * 0.25
+						if score > bestScore then
+							bestScore = score
+							bestTopHit = topHit
+						end
 					end
 				end
 			end
@@ -624,6 +661,74 @@ local function detectLedgeAt(
 	local hangPos = Vector3.new(facePos.X, bestTopHit.Position.Y - 1.35, facePos.Z) + flatNormal * 1.45
 
 	return flatNormal, bestTopHit.Position, hangPos
+end
+
+local function tryManualLedgeGrab(): boolean
+	if _isLedgeHanging or _isMantling or _isGrinding or _isTethering or _isThunderDropping then
+		return false
+	end
+	local now = os.clock()
+	if now < _parkourCooldownUntil then
+		return false
+	end
+
+	local lp = Players.LocalPlayer
+	local character = if lp then lp.Character else nil
+	if not character or (lp and lp:GetAttribute("IsDraining") == true) then
+		return false
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or humanoid.FloorMaterial ~= Enum.Material.Air then
+		return false
+	end
+	if not root or not root:IsA("BasePart") or root.Anchored then
+		return false
+	end
+
+	local minYFilter = if _minLedgeGrabY and now <= _minLedgeGrabUntil then _minLedgeGrabY else nil
+	local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	local n: Vector3? = nil
+	local topP: Vector3? = nil
+	local hangP: Vector3? = nil
+
+	if flatLook.Magnitude > 1e-3 then
+		n, topP, hangP = detectLedgeAt(character, root.Position, flatLook.Unit, minYFilter, nil, true)
+	end
+	if not n and workspace.CurrentCamera then
+		local camLook = workspace.CurrentCamera.CFrame.LookVector
+		local flatCam = Vector3.new(camLook.X, 0, camLook.Z)
+		if flatCam.Magnitude > 1e-3 then
+			n, topP, hangP = detectLedgeAt(character, root.Position, flatCam.Unit, minYFilter, nil, true)
+		end
+	end
+
+	if not n or not topP or not hangP then
+		return false
+	end
+
+	stopThrusters(true)
+	_hasUsedWallJump = false
+	_minLedgeGrabY = nil
+	_isLedgeHanging = true
+	_isLedgeWindingUp = false
+	_ledgeWindupElapsed = 0
+	_ledgeSettleUntil = now + CombatConfig.Parkour.LedgeGrabSettleTime
+	_thrusterBlockedUntilSpaceRelease = true
+	_ledgeWallNormal = n
+	_ledgeTopPos = topP
+	_ledgeHangPos = hangP
+	_thrusterElapsed = 0
+	_thrusterExhausted = false
+
+	if lp then
+		lp:SetAttribute("IsLedgeHanging", true)
+		lp:SetAttribute("IsLedgeWindingUp", false)
+	end
+	root.CFrame = CFrame.lookAt(hangP, hangP - n)
+	root.AssemblyLinearVelocity = Vector3.zero
+	return true
 end
 
 local function stopTether(applyReleaseBoost: boolean)
@@ -764,12 +869,17 @@ local function resetMovement()
 	_parkourCooldownUntil = 0
 	_minLedgeGrabY = nil
 	_minLedgeGrabUntil = 0
+	_isLedgeWindingUp = false
+	_ledgeWindupElapsed = 0
+	_ledgeSettleUntil = 0
+	_thrusterBlockedUntilSpaceRelease = false
 	_isMantling, _isLedgeHanging, _isThunderDropping = false, false, false
 	_thrusterElapsed, _thrusterExhausted = 0, false
 	stopThrusters(false)
 	stopGrinding(nil, false)
 	stopTether(false)
 	player:SetAttribute("IsLedgeHanging", false)
+	player:SetAttribute("IsLedgeWindingUp", false)
 	player:SetAttribute("IsMantling", false)
 	player:SetAttribute("IsThunderDropping", false)
 end
@@ -898,13 +1008,36 @@ local function onTraversalHeartbeat(dt: number)
 	end
 
 	if _isLedgeHanging then
+		if _isLedgeWindingUp then
+			_ledgeWindupElapsed += dt
+			local windupDur = math.max(0.05, parkourCfg.LedgeJumpWindup)
+			local coilAlpha = math.clamp(_ledgeWindupElapsed / windupDur, 0, 1)
+			local coilDrop = math.sin(coilAlpha * math.pi * 0.5) * 0.45
+			local coilPos = _ledgeHangPos - Vector3.new(0, coilDrop, 0)
+			root.CFrame = CFrame.lookAt(coilPos, coilPos - _ledgeWallNormal)
+			root.AssemblyLinearVelocity = Vector3.zero
+
+			if _ledgeWindupElapsed >= windupDur then
+				_isLedgeWindingUp = false
+				if lp then
+					lp:SetAttribute("IsLedgeWindingUp", false)
+				end
+				if _ledgeWindupAction == "Mantle" then
+					startMantle(character, humanoid, root)
+				else
+					performLedgeHopUp(root)
+				end
+			end
+			return
+		end
+
 		if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.C) then
 			releaseLedge(0.35)
 			return
 		end
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-			if canMantleAt(character, _ledgeTopPos, _ledgeWallNormal) then
-				startMantle(character, humanoid, root)
+			if os.clock() >= _ledgeSettleUntil and canMantleAt(character, _ledgeTopPos, _ledgeWallNormal) then
+				startLedgeJumpWindup(character)
 				return
 			end
 		end
@@ -924,12 +1057,12 @@ local function onTraversalHeartbeat(dt: number)
 				local shimmyMinY = _ledgeTopPos.Y - 1.2
 				local shimmyMaxY = _ledgeTopPos.Y + 1.2
 				local probeOrigin = _ledgeHangPos + sideDir * stepDist
-				local n, topP, hangP = detectLedgeAt(character, probeOrigin, -_ledgeWallNormal, shimmyMinY, shimmyMaxY)
+				local n, topP, hangP = detectLedgeAt(character, probeOrigin, -_ledgeWallNormal, shimmyMinY, shimmyMaxY, true)
 
 				-- Bridge small gaps between adjacent window sills seamlessly
 				if not n then
 					local bridgeProbe = _ledgeHangPos + sideDir * (stepDist + 1.5)
-					local bn, bTopP, bHangP = detectLedgeAt(character, bridgeProbe, -_ledgeWallNormal, shimmyMinY, shimmyMaxY)
+					local bn, bTopP, bHangP = detectLedgeAt(character, bridgeProbe, -_ledgeWallNormal, shimmyMinY, shimmyMaxY, true)
 					if bn and bTopP and bHangP then
 						n = bn
 						topP = bTopP
@@ -940,7 +1073,7 @@ local function onTraversalHeartbeat(dt: number)
 				-- Corner-wrap smoothly when shimmying past the end of a wall
 				if not n then
 					local wrapOrigin = _ledgeHangPos + sideDir * 1.4 - _ledgeWallNormal * 1.1
-					local wn, wTopP, wHangP = detectLedgeAt(character, wrapOrigin, -sideDir, shimmyMinY, shimmyMaxY)
+					local wn, wTopP, wHangP = detectLedgeAt(character, wrapOrigin, -sideDir, shimmyMinY, shimmyMaxY, true)
 					if wn and wTopP and wHangP then
 						n = wn
 						topP = wTopP
@@ -1086,39 +1219,16 @@ local function onTraversalHeartbeat(dt: number)
 		return
 	end
 
-	if os.clock() >= _parkourCooldownUntil then
-		local now = os.clock()
-		local minYFilter = if _minLedgeGrabY and now <= _minLedgeGrabUntil then _minLedgeGrabY else nil
-		if _minLedgeGrabY and now > _minLedgeGrabUntil then
+	-- Gentle inward pull during an upward ledge-hop once above the old ledge lip (no auto-grab)
+	local now = os.clock()
+	if _minLedgeGrabY then
+		if now > _minLedgeGrabUntil then
 			_minLedgeGrabY = nil
-		end
-		-- Once the upward wall-hop clears the previous ledge lip, gently pull back toward the facade
-		if minYFilter and root.Position.Y > (minYFilter - 0.5) then
+		elseif root.Position.Y > (_minLedgeGrabY - 0.5) then
 			local curVel = root.AssemblyLinearVelocity
 			local towardWall = -_ledgeWallNormal
 			local inwardVel = towardWall * 4.0
 			root.AssemblyLinearVelocity = Vector3.new(inwardVel.X, curVel.Y, inwardVel.Z)
-		end
-		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-		if flatLook.Magnitude > 1e-3 then
-			local n, topP, hangP = detectLedgeAt(character, root.Position, flatLook.Unit, minYFilter, nil)
-			if n and topP and hangP then
-				stopThrusters(true)
-				_hasUsedWallJump = false
-				_minLedgeGrabY = nil
-				_isLedgeHanging = true
-				_ledgeWallNormal = n
-				_ledgeTopPos = topP
-				_ledgeHangPos = hangP
-				_thrusterElapsed = 0
-				_thrusterExhausted = false
-				if lp then
-					lp:SetAttribute("IsLedgeHanging", true)
-				end
-				root.CFrame = CFrame.lookAt(hangP, hangP - n)
-				root.AssemblyLinearVelocity = Vector3.zero
-				return
-			end
 		end
 	end
 
@@ -1126,7 +1236,7 @@ local function onTraversalHeartbeat(dt: number)
 	local vel = root.AssemblyLinearVelocity
 	local thrusterCfg = CombatConfig.Thrusters
 
-	if spaceHeld and not _thrusterExhausted and vel.Y < 0 then
+	if spaceHeld and not _thrusterBlockedUntilSpaceRelease and not _thrusterExhausted and vel.Y < 0 then
 		if not _isThrustering then
 			_isThrustering = true
 			if lp then
@@ -1268,14 +1378,8 @@ function CombatInputController.Start(
 				if _isLedgeHanging then
 					local lp = Players.LocalPlayer
 					local char = if lp then lp.Character else nil
-					local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-					local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
-					if char and hum and root and root:IsA("BasePart") then
-						if canMantleAt(char, _ledgeTopPos, _ledgeWallNormal) then
-							startMantle(char, hum, root)
-						else
-							performLedgeHopUp(root)
-						end
+					if char then
+						startLedgeJumpWindup(char)
 					end
 					return
 				end
@@ -1284,6 +1388,9 @@ function CombatInputController.Start(
 					local travelDir = axis * _grindSign
 					local cfg = CombatConfig.Grind
 					stopGrinding(travelDir * cfg.JumpForwardBoost + Vector3.new(0, cfg.JumpUpBoost, 0), true)
+					return
+				end
+				if tryManualLedgeGrab() then
 					return
 				end
 				tryWallJump()
@@ -1299,6 +1406,8 @@ function CombatInputController.Start(
 		UserInputService.InputEnded:Connect(function(input: InputObject, _gameProcessed: boolean)
 			if input.KeyCode == Enum.KeyCode.E then
 				trySendDrainStop()
+			elseif input.KeyCode == Enum.KeyCode.Space then
+				_thrusterBlockedUntilSpaceRelease = false
 			end
 		end)
 	)

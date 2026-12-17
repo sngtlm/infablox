@@ -27,6 +27,10 @@ type JointRig = {
 	LeftElbow: JointEntry?,
 	TorsoJoint: JointEntry?, -- Waist (R15) or RootJoint (R6)
 	Neck: JointEntry?,
+	RightHip: JointEntry?,
+	LeftHip: JointEntry?,
+	RightKnee: JointEntry?,
+	LeftKnee: JointEntry?,
 }
 
 type JointOffsets = {
@@ -203,6 +207,10 @@ local function restoreRig(rig: JointRig)
 	restoreEntry(rig.LeftElbow)
 	restoreEntry(rig.TorsoJoint)
 	restoreEntry(rig.Neck)
+	restoreEntry(rig.RightHip)
+	restoreEntry(rig.LeftHip)
+	restoreEntry(rig.RightKnee)
+	restoreEntry(rig.LeftKnee)
 end
 
 local function getJointRig(character: Model): JointRig?
@@ -223,6 +231,10 @@ local function getJointRig(character: Model): JointRig?
 		local rightLowerArm = character:FindFirstChild("RightLowerArm")
 		local leftUpperArm = character:FindFirstChild("LeftUpperArm")
 		local leftLowerArm = character:FindFirstChild("LeftLowerArm")
+		local rightUpperLeg = character:FindFirstChild("RightUpperLeg")
+		local leftUpperLeg = character:FindFirstChild("LeftUpperLeg")
+		local rightLowerLeg = character:FindFirstChild("RightLowerLeg")
+		local leftLowerLeg = character:FindFirstChild("LeftLowerLeg")
 		local head = character:FindFirstChild("Head")
 
 		rig = {
@@ -235,6 +247,10 @@ local function getJointRig(character: Model): JointRig?
 			LeftElbow = makeJointEntry(leftLowerArm, "LeftElbow"),
 			TorsoJoint = makeJointEntry(upperTorso, "Waist"),
 			Neck = makeJointEntry(head, "Neck"),
+			RightHip = makeJointEntry(rightUpperLeg, "RightHip"),
+			LeftHip = makeJointEntry(leftUpperLeg, "LeftHip"),
+			RightKnee = makeJointEntry(rightLowerLeg, "RightKnee"),
+			LeftKnee = makeJointEntry(leftLowerLeg, "LeftKnee"),
 		}
 	elseif torso then
 		local rootPart = character:FindFirstChild("HumanoidRootPart")
@@ -248,6 +264,10 @@ local function getJointRig(character: Model): JointRig?
 			LeftElbow = nil,
 			TorsoJoint = makeJointEntry(rootPart, "RootJoint"),
 			Neck = makeJointEntry(torso, "Neck"),
+			RightHip = makeJointEntry(torso, "Right Hip"),
+			LeftHip = makeJointEntry(torso, "Left Hip"),
+			RightKnee = nil,
+			LeftKnee = nil,
 		}
 	else
 		return nil
@@ -337,7 +357,7 @@ local function applyAbsoluteThrustersToRig(rig: JointRig, weight: number)
 	end
 end
 
-local function applyAbsoluteLedgePose(rig: JointRig, isMantling: boolean)
+local function applyAbsoluteLedgePose(rig: JointRig, isMantling: boolean, isWindingUp: boolean)
 	local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
 	if rig.IsR15 then
 		if isMantling then
@@ -346,17 +366,43 @@ local function applyAbsoluteLedgePose(rig: JointRig, isMantling: boolean)
 			applyEntryAbsolute(rig.RightElbow, CFrame.Angles(math.rad(45), 0, 0), 1, isThrottled)
 			applyEntryAbsolute(rig.LeftElbow, CFrame.Angles(math.rad(45), 0, 0), 1, isThrottled)
 			applyEntryAbsolute(rig.TorsoJoint, CFrame.Angles(math.rad(-22), 0, 0), 1, isThrottled)
+			restoreEntry(rig.RightHip)
+			restoreEntry(rig.LeftHip)
+			restoreEntry(rig.RightKnee)
+			restoreEntry(rig.LeftKnee)
+		elseif isWindingUp then
+			-- Weighty crouch-pull coil: arms pull tight down, torso crunches, knees tuck up
+			applyEntryAbsolute(rig.RightShoulder, CFrame.Angles(math.rad(124), 0, math.rad(20)), 1, isThrottled)
+			applyEntryAbsolute(rig.LeftShoulder, CFrame.Angles(math.rad(124), 0, math.rad(-20)), 1, isThrottled)
+			applyEntryAbsolute(rig.RightElbow, CFrame.Angles(math.rad(76), 0, 0), 1, isThrottled)
+			applyEntryAbsolute(rig.LeftElbow, CFrame.Angles(math.rad(76), 0, 0), 1, isThrottled)
+			applyEntryAbsolute(rig.TorsoJoint, CFrame.Angles(math.rad(-24), 0, 0), 1, isThrottled)
+			applyEntryAbsolute(rig.RightHip, CFrame.Angles(math.rad(52), 0, 0), 1, isThrottled)
+			applyEntryAbsolute(rig.LeftHip, CFrame.Angles(math.rad(52), 0, 0), 1, isThrottled)
+			applyEntryAbsolute(rig.RightKnee, CFrame.Angles(math.rad(-74), 0, 0), 1, isThrottled)
+			applyEntryAbsolute(rig.LeftKnee, CFrame.Angles(math.rad(-74), 0, 0), 1, isThrottled)
 		else
 			applyEntryAbsolute(rig.RightShoulder, CFrame.Angles(math.rad(165), 0, math.rad(12)), 1, isThrottled)
 			applyEntryAbsolute(rig.LeftShoulder, CFrame.Angles(math.rad(165), 0, math.rad(-12)), 1, isThrottled)
 			applyEntryAbsolute(rig.RightElbow, CFrame.Angles(math.rad(16), 0, 0), 1, isThrottled)
 			applyEntryAbsolute(rig.LeftElbow, CFrame.Angles(math.rad(16), 0, 0), 1, isThrottled)
 			applyEntryAbsolute(rig.TorsoJoint, CFrame.Angles(math.rad(-6), 0, 0), 1, isThrottled)
+			restoreEntry(rig.RightHip)
+			restoreEntry(rig.LeftHip)
+			restoreEntry(rig.RightKnee)
+			restoreEntry(rig.LeftKnee)
 		end
 	else
-		local armAngle = if isMantling then 65 else 165
+		local armAngle = if isMantling then 65 elseif isWindingUp then 120 else 165
 		applyEntryAbsolute(rig.RightShoulder, CFrame.Angles(0, 0, math.rad(armAngle)), 1, isThrottled)
 		applyEntryAbsolute(rig.LeftShoulder, CFrame.Angles(0, 0, math.rad(-armAngle)), 1, isThrottled)
+		if isWindingUp then
+			applyEntryAbsolute(rig.RightHip, CFrame.Angles(0, 0, math.rad(-38)), 1, isThrottled)
+			applyEntryAbsolute(rig.LeftHip, CFrame.Angles(0, 0, math.rad(38)), 1, isThrottled)
+		else
+			restoreEntry(rig.RightHip)
+			restoreEntry(rig.LeftHip)
+		end
 	end
 end
 
@@ -878,13 +924,18 @@ local function onPreSimulation(dt: number)
 
 		if isLocal and localPlayer and (localPlayer:GetAttribute("IsLedgeHanging") == true or localPlayer:GetAttribute("IsMantling") == true) then
 			local mantling = localPlayer:GetAttribute("IsMantling") == true
-			applyAbsoluteLedgePose(rig, mantling)
-			local poseName = if mantling then "LedgeMantle" else "LedgeHang"
+			local windingUp = localPlayer:GetAttribute("IsLedgeWindingUp") == true
+			applyAbsoluteLedgePose(rig, mantling, windingUp)
+			local poseName = if mantling then "LedgeMantle" elseif windingUp then "LedgeWindup" else "LedgeHang"
 			if character:GetAttribute("CombatAnimPose") ~= poseName then
 				character:SetAttribute("CombatAnimPose", poseName)
 			end
 			continue
 		end
+		restoreEntry(rig.RightHip)
+		restoreEntry(rig.LeftHip)
+		restoreEntry(rig.RightKnee)
+		restoreEntry(rig.LeftKnee)
 
 		local pitch = if isLocal then localPitch else 0
 		local offsets = newIdentityOffsets()
