@@ -827,6 +827,12 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		if payload.Origin then
 			playOneShot(audio.KineticThrow, "KineticThrow", payload.CasterUserId, nil, payload.Origin)
 		end
+	elseif payload.ActionId == "RadarPulse" then
+		playOneShot(audio.RadarPulse, "RadarPulse", payload.CasterUserId, casterRoot, payload.Origin)
+	elseif payload.ActionId == "BlastShardCollected" then
+		if payload.Origin then
+			playOneShot(audio.ShardCollect, "ShardCollect", payload.CasterUserId, nil, payload.Origin)
+		end
 	elseif payload.ActionId == "DrainStart" then
 		startDrainSound(payload.CasterUserId, payload.Origin)
 	elseif payload.ActionId == "DrainStop" then

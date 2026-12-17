@@ -179,6 +179,20 @@ local CombatConfig: CombatConfigType = {
 		StaggerDuration = 1.0,
 	}),
 
+	BlastShard = table.freeze({
+		Tag = "BlastShard",
+		CollectRadius = 5.5,
+		ShardsPerCore = 3,
+		EnergyPerCore = 25,
+		MaxBonusCores = 4,
+	}),
+
+	RadarPulse = table.freeze({
+		Cooldown = 4.0,
+		Range = 160,
+		PingDuration = 3.5,
+	}),
+
 	Karma = table.freeze({
 		DefaultKarma = 50,
 		MinKarma = -100,
@@ -495,6 +509,28 @@ local CombatConfig: CombatConfigType = {
 			ReplacePrevious = true,
 			Eq = table.freeze({ LowGain = 6.0, MidGain = 3.0, HighGain = -1.0 }),
 		}),
+		ShardCollect = table.freeze({
+			SoundId = "rbxassetid://122898241692939", -- Bright crystalline electric chime
+			Volume = 0.85,
+			BasePitch = 1.85,
+			PitchJitter = 0.05,
+			RollOffMaxDistance = 80,
+			Looped = false,
+			StartTime = 0.02,
+			MaxDuration = 0.24,
+			Eq = table.freeze({ LowGain = 1.0, MidGain = 3.5, HighGain = 4.0 }),
+		}),
+		RadarPulse = table.freeze({
+			SoundId = "rbxassetid://9114246115", -- Deep sonar/electric wave ping
+			Volume = 0.85,
+			BasePitch = 0.62,
+			PitchJitter = 0.02,
+			RollOffMaxDistance = 120,
+			Looped = false,
+			MaxDuration = 0.60,
+			ReplacePrevious = true,
+			Eq = table.freeze({ LowGain = 5.5, MidGain = 3.0, HighGain = -1.5 }),
+		}),
 	}),
 
 	AllowedActions = table.freeze({
@@ -513,6 +549,7 @@ local CombatConfig: CombatConfigType = {
 		IonicVortex = true,
 		KineticGrab = true,
 		KineticThrow = true,
+		RadarPulse = true,
 		ToggleKarma = true,
 	}),
 }

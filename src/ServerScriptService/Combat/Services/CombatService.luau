@@ -1824,6 +1824,66 @@ local function stepKineticHolds()
 	end
 end
 
+local _shardCheckAccum = 0
+
+local function stepBlastShards(dt: number)
+	_shardCheckAccum += dt
+	if _shardCheckAccum < 0.08 then
+		return
+	end
+	_shardCheckAccum = 0
+
+	local cfg = CombatConfig.BlastShard
+	local shards = CollectionService:GetTagged(cfg.Tag)
+	if #shards == 0 then
+		return
+	end
+
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		local rootPart = if character then getRootPart(character) else nil
+		if character and humanoid and humanoid.Health > 0 and rootPart then
+			for _, shard in shards do
+				if shard:IsA("BasePart") and shard.Parent and shard:IsDescendantOf(workspace) then
+					if (shard.Position - rootPart.Position).Magnitude <= cfg.CollectRadius then
+						local shardPos = shard.Position
+						shard:Destroy()
+						PlayerCombatState.AddBlastShard(player)
+						broadcastVfx({
+							CasterUserId = player.UserId,
+							ActionId = "BlastShardCollected",
+							Origin = shardPos,
+						})
+					end
+				end
+			end
+		end
+	end
+end
+
+local function handleRadarPulse(player: Player, now: number)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local rootPart = if character then getRootPart(character) else nil
+	if not character or not humanoid or humanoid.Health <= 0 or not rootPart then
+		return
+	end
+	if PlayerCombatState.IsOnCooldown(player, "RadarPulse", now) then
+		return
+	end
+
+	local cfg = CombatConfig.RadarPulse
+	PlayerCombatState.SetCooldown(player, "RadarPulse", cfg.Cooldown, now)
+
+	broadcastVfx({
+		CasterUserId = player.UserId,
+		ActionId = "RadarPulse",
+		Origin = rootPart.Position,
+		MaxRange = cfg.Range,
+	})
+end
+
 local function handleDrainStart(player: Player, now: number)
 	local character = player.Character
 	if not character then
@@ -1943,6 +2003,9 @@ local function onActionRequest(player: Player, rawPayload: unknown)
 			handleKineticThrow(player, aimTarget, now)
 		end
 		return
+	elseif actionId == "RadarPulse" then
+		handleRadarPulse(player, now)
+		return
 	elseif actionId == "ToggleKarma" then
 		local current = PlayerCombatState.GetKarmaAlignment(player)
 		local nextValue = if current == "Good" then -75 else 75
@@ -2024,6 +2087,7 @@ function CombatService.Start(actionRemote: RemoteEvent, vfxRemote: RemoteEvent, 
 		stepGrinding(dt)
 		stepVortices(dt)
 		stepKineticHolds()
+		stepBlastShards(dt)
 	end)
 end
 

@@ -18,6 +18,7 @@ export type PlayerCombatRecord = {
 	ActionState: ActionState,
 	ComboStep: number,
 	Karma: number,
+	BlastShards: number,
 	LastAttackTime: number,
 	StaggerUntil: number,
 	Cooldowns: { [string]: number },
@@ -53,6 +54,7 @@ function PlayerCombatState.InitPlayer(player: Player): PlayerCombatRecord
 		ActionState = "Idle",
 		ComboStep = 0,
 		Karma = CombatConfig.Karma.DefaultKarma,
+		BlastShards = 0,
 		LastAttackTime = 0,
 		StaggerUntil = 0,
 		Cooldowns = {},
@@ -103,6 +105,23 @@ function PlayerCombatState.AddKarma(player: Player, delta: number): KarmaAlignme
 	return PlayerCombatState.GetKarmaAlignment(player)
 end
 
+function PlayerCombatState.AddBlastShard(player: Player): number
+	local record = _states[player]
+	if not record then
+		return 0
+	end
+	local cfg = CombatConfig.BlastShard
+	record.BlastShards += 1
+	local bonusCores = math.min(math.floor(record.BlastShards / cfg.ShardsPerCore), cfg.MaxBonusCores)
+	local newMaxEnergy = CombatConfig.DefaultMaxEnergy + bonusCores * cfg.EnergyPerCore
+	if newMaxEnergy > record.MaxEnergy then
+		record.MaxEnergy = newMaxEnergy
+		record.Energy = record.MaxEnergy
+	end
+	PlayerCombatState.SyncToClient(player)
+	return record.BlastShards
+end
+
 function PlayerCombatState.GetSnapshot(player: Player): CombatStateSnapshot?
 	local record = _states[player]
 	if not record then
@@ -118,6 +137,7 @@ function PlayerCombatState.GetSnapshot(player: Player): CombatStateSnapshot?
 		ComboStep = record.ComboStep,
 		Karma = record.Karma,
 		KarmaAlignment = if record.Karma >= 0 then "Good" else "Evil",
+		BlastShards = record.BlastShards,
 	}
 end
 

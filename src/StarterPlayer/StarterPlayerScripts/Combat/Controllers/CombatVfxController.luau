@@ -1,5 +1,6 @@
 --!strict
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -2055,6 +2056,108 @@ local function renderKineticThrowVfx(origin: Vector3, targetPart: BasePart?, ali
 	end
 end
 
+local function renderRadarPulseVfx(origin: Vector3, range: number, alignment: KarmaAlignment?)
+	local palette = getPalette(alignment)
+	local parentContainer: Instance = workspace.CurrentCamera or workspace
+	local folder = Instance.new("Folder")
+	folder.Name = "RadarPulseWaveVfx"
+	folder.Parent = parentContainer
+
+	local dome = createVfxPart("RadarDome", Vector3.new(4, 4, 4), CFrame.new(origin), palette.Primary, folder)
+	dome.Shape = Enum.PartType.Ball
+	dome.Transparency = 0.55
+
+	TweenService:Create(dome, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(range * 1.4, range * 1.4, range * 1.4),
+		Transparency = 1,
+	}):Play()
+	task.delay(0.92, function()
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end)
+
+	-- Highlight nearby BlastShards & PowerSources through walls (AlwaysOnTop)
+	local pingDuration = CombatConfig.RadarPulse.PingDuration
+	local function pingTag(tag: string, fillColor: Color3, outlineColor: Color3)
+		for _, inst in CollectionService:GetTagged(tag) do
+			if not inst:IsDescendantOf(workspace) then
+				continue
+			end
+			local pos: Vector3? = if inst:IsA("BasePart")
+				then inst.Position
+				elseif inst:IsA("Model") then inst:GetPivot().Position
+				else nil
+			if pos and (pos - origin).Magnitude <= range then
+				local existing = inst:FindFirstChild("RadarPingHighlight")
+				if existing then
+					existing:Destroy()
+				end
+				local hl = Instance.new("Highlight")
+				hl.Name = "RadarPingHighlight"
+				hl.Adornee = inst
+				hl.FillColor = fillColor
+				hl.OutlineColor = outlineColor
+				hl.FillTransparency = 0.35
+				hl.OutlineTransparency = 0
+				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				hl.Parent = inst
+
+				task.delay(pingDuration, function()
+					if hl.Parent then
+						hl:Destroy()
+					end
+				end)
+			end
+		end
+	end
+
+	pingTag(CombatConfig.BlastShard.Tag, Color3.fromRGB(160, 245, 255), Color3.fromRGB(255, 255, 255))
+	pingTag(CombatConfig.Drain.SourceTag, Color3.fromRGB(255, 215, 70), Color3.fromRGB(140, 230, 255))
+end
+
+local function renderShardCollectVfx(origin: Vector3, alignment: KarmaAlignment?)
+	local palette = getPalette(alignment)
+	local parentContainer: Instance = workspace.CurrentCamera or workspace
+	local folder = Instance.new("Folder")
+	folder.Name = "ShardCollectVfx"
+	folder.Parent = parentContainer
+
+	local flash = createVfxPart("ShardFlash", Vector3.new(1.8, 1.8, 1.8), CFrame.new(origin), palette.Core, folder)
+	flash.Shape = Enum.PartType.Ball
+	local light = Instance.new("PointLight")
+	light.Color = palette.Light
+	light.Brightness = 6
+	light.Range = 16
+	light.Parent = flash
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Color = ColorSequence.new(palette.Core, palette.Primary)
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	sparks.Lifetime = NumberRange.new(0.14, 0.24)
+	sparks.Speed = NumberRange.new(14, 30)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Rate = 0
+	sparks.Parent = flash
+	sparks:Emit(18)
+
+	TweenService:Create(flash, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.2, 0.2, 0.2),
+		Transparency = 1,
+	}):Play()
+	TweenService:Create(light, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 }):Play()
+
+	task.delay(0.28, function()
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end)
+end
+
 local function onStateSync(snapshot: CombatStateSnapshot)
 	_latestSnapshot = snapshot
 	-- TODO: Forward read-only snapshot updates to HUD (Energy bar, Health bar, ActionState indicator).
@@ -2188,6 +2291,14 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		cleanupKineticVfx(payload.CasterUserId)
 		if payload.Origin then
 			renderKineticThrowVfx(payload.Origin, payload.TargetPart, payload.KarmaAlignment)
+		end
+	elseif payload.ActionId == "RadarPulse" then
+		if payload.Origin then
+			renderRadarPulseVfx(payload.Origin, payload.MaxRange or CombatConfig.RadarPulse.Range, payload.KarmaAlignment)
+		end
+	elseif payload.ActionId == "BlastShardCollected" then
+		if payload.Origin then
+			renderShardCollectVfx(payload.Origin, payload.KarmaAlignment)
 		end
 	elseif payload.ActionId == "DrainStart" then
 		startDrainVfx(payload.CasterUserId, payload.Origin, payload.SourcePosition, payload.TargetPart)

@@ -52,6 +52,7 @@ local _coreEmblem: Frame? = nil
 local _coreEmblemStroke: UIStroke? = nil
 local _karmaUpperSegs: { Frame } = {}
 local _karmaLowerSegs: { Frame } = {}
+local _shardsLabel: TextLabel? = nil
 local _vignetteFrame: Frame? = nil
 local _vignetteEdges: { Frame } = {}
 local _crosshairFrame: Frame? = nil
@@ -405,6 +406,22 @@ local function buildTopLeftKarmaAndBattery(gui: ScreenGui)
 	statusLabel.ZIndex = 5
 	statusLabel.Parent = cluster
 	_statusLabel = statusLabel
+
+	local shardsLabel = Instance.new("TextLabel")
+	shardsLabel.Name = "ShardsText"
+	shardsLabel.Position = UDim2.fromOffset(4, 66)
+	shardsLabel.Size = UDim2.fromOffset(120, 16)
+	shardsLabel.BackgroundTransparency = 1
+	shardsLabel.Font = Enum.Font.GothamMedium
+	shardsLabel.TextSize = 11
+	shardsLabel.TextColor3 = COLOR_ENERGY_BRIGHT
+	shardsLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+	shardsLabel.TextStrokeTransparency = 0.3
+	shardsLabel.TextXAlignment = Enum.TextXAlignment.Left
+	shardsLabel.Text = "Shards: 0/3"
+	shardsLabel.ZIndex = 5
+	shardsLabel.Parent = cluster
+	_shardsLabel = shardsLabel
 end
 
 local function buildMiniRadar(gui: ScreenGui)
@@ -623,16 +640,24 @@ local function refreshBatteryAndVignette(now: number)
 	for _, seg in _karmaLowerSegs do
 		seg.BackgroundTransparency = if isEvil then 0 else 0.72
 	end
-	for _, node in _batteryNodes do
-		if node.Core then
-			node.Core.BackgroundColor3 = karmaPalette.Core
-		end
-		if node.Stroke then
-			node.Stroke.Color = karmaPalette.Primary
-		end
+	for _, node in _batteryCores do
+		node.Glow.BackgroundColor3 = karmaPalette.Primary
+		node.Center.BackgroundColor3 = karmaPalette.Core
+		node.Stroke.Color = karmaPalette.Core
 	end
 	for _, link in _arcLinks do
 		link.Bar.BackgroundColor3 = karmaPalette.Primary
+	end
+	if _shardsLabel then
+		local shards = snapshot.BlastShards or 0
+		local perCore = CombatConfig.BlastShard.ShardsPerCore
+		local maxShards = perCore * CombatConfig.BlastShard.MaxBonusCores
+		if shards >= maxShards then
+			_shardsLabel.Text = "Shards: MAX"
+		else
+			_shardsLabel.Text = string.format("Shards: %d/%d", shards % perCore, perCore)
+		end
+		_shardsLabel.TextColor3 = karmaPalette.Core
 	end
 
 	-- Full-screen crimson damage vignette
@@ -739,7 +764,11 @@ local function updateReticleRadarAndPrompt()
 	local camera = workspace.CurrentCamera
 
 	-- 1. Reticle target tinting
-	local reticleColor = COLOR_RETICLE_DEFAULT
+	local isEvilNow = _latestSnapshot ~= nil and _latestSnapshot.KarmaAlignment == "Evil"
+	local defaultReticleColor = if isEvilNow
+		then CombatConfig.Karma.Palettes.Evil.Core
+		else COLOR_RETICLE_DEFAULT
+	local reticleColor = defaultReticleColor
 	local reticleMode = "Default"
 	if camera then
 		local center = camera.ViewportSize * 0.5

@@ -23,6 +23,7 @@ local _lastShockwaveRequestTime: number = 0
 local _lastGrenadeRequestTime: number = 0
 local _lastVortexRequestTime: number = 0
 local _lastKineticRequestTime: number = 0
+local _lastRadarPulseTime: number = 0
 local _lastThunderDropTime: number = 0
 local _lastKarmaToggleTime: number = 0
 local _lastMeleeRequestTime: number = 0
@@ -856,6 +857,13 @@ function CombatInputController.Start(
 			elseif input.KeyCode == Enum.KeyCode.C then
 				if not _isLedgeHanging then
 					trySendKineticPulse()
+				end
+				return
+			elseif input.KeyCode == Enum.KeyCode.Z then
+				local now = os.clock()
+				if (now - _lastRadarPulseTime) >= CombatConfig.RadarPulse.Cooldown then
+					_lastRadarPulseTime = now
+					sendActionRequest("RadarPulse", false)
 				end
 				return
 			elseif input.KeyCode == Enum.KeyCode.K then

@@ -37,6 +37,7 @@ export type CombatActionId =
 	| "IonicVortex"
 	| "KineticGrab"
 	| "KineticThrow"
+	| "RadarPulse"
 	| "ToggleKarma"
 
 export type VfxEventId =
@@ -49,6 +50,7 @@ export type VfxEventId =
 	| "IonicVortexEnd"
 	| "KineticGrabStart"
 	| "KineticGrabEnd"
+	| "BlastShardCollected"
 	| "ElectricExplosion"
 
 export type CombatStateSnapshot = {
@@ -60,6 +62,7 @@ export type CombatStateSnapshot = {
 	ComboStep: number,
 	Karma: number,
 	KarmaAlignment: KarmaAlignment,
+	BlastShards: number,
 }
 
 export type ActionRequestPayload = {
@@ -244,6 +247,20 @@ export type KineticPulseConfig = {
 	StaggerDuration: number,
 }
 
+export type BlastShardConfig = {
+	Tag: string,
+	CollectRadius: number,
+	ShardsPerCore: number,
+	EnergyPerCore: number,
+	MaxBonusCores: number,
+}
+
+export type RadarPulseConfig = {
+	Cooldown: number,
+	Range: number,
+	PingDuration: number,
+}
+
 export type ElectricTargetConfig = {
 	Tag: string,
 	ExplosionRadius: number,
@@ -306,6 +323,8 @@ export type AudioConfig = {
 	IonicVortexLoop: SoundSpec,
 	KineticGrabLoop: SoundSpec,
 	KineticThrow: SoundSpec,
+	ShardCollect: SoundSpec,
+	RadarPulse: SoundSpec,
 }
 
 export type CombatConfigType = {
@@ -325,6 +344,8 @@ export type CombatConfigType = {
 	IonicVortex: IonicVortexConfig,
 	Parkour: ParkourConfig,
 	KineticPulse: KineticPulseConfig,
+	BlastShard: BlastShardConfig,
+	RadarPulse: RadarPulseConfig,
 	Karma: KarmaConfig,
 	Drain: DrainConfig,
 	Stagger: StaggerConfig,
