@@ -1,9 +1,11 @@
 --!strict
 
+local KeyframeSequenceProvider = game:GetService("KeyframeSequenceProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local CombatConfig = require(ReplicatedStorage.Combat.Config.CombatConfig)
 local CombatTypes = require(ReplicatedStorage.Combat.Types.CombatTypes)
 
 export type CombatStateSnapshot = CombatTypes.CombatStateSnapshot
@@ -49,9 +51,61 @@ type PlayerAnimState = {
 	DrainSourcePos: Vector3?,
 	DrainTargetPart: BasePart?,
 	IsStaggered: boolean,
+	UsingCustomAnim: boolean?,
 }
 
 local CombatAnimationController = {}
+local _resolvedAnimIds: { [string]: string } = {}
+
+local function registerCustomAnimations()
+	local animConfig = CombatConfig.Animations
+	local animsRoot = ReplicatedStorage.Combat:FindFirstChild("Animations")
+	local ampFolder = if animsRoot then animsRoot:FindFirstChild("Amp") else nil
+
+	local keys = { "AmpDraw", "AmpSwing1", "AmpSwing2", "AmpSwing3" }
+	for _, key in keys do
+		local configuredId = (animConfig :: any)[key]
+		if type(configuredId) == "string" and configuredId ~= "" then
+			_resolvedAnimIds[key] = configuredId
+		elseif ampFolder then
+			local seq = ampFolder:FindFirstChild(key)
+			if seq and seq:IsA("KeyframeSequence") then
+				local ok, assetId = pcall(function()
+					return KeyframeSequenceProvider:RegisterKeyframeSequence(seq)
+				end)
+				if ok and type(assetId) == "string" and assetId ~= "" then
+					_resolvedAnimIds[key] = assetId
+				end
+			end
+		end
+	end
+end
+
+local function playCustomAnimation(casterUserId: number, animKey: string): boolean
+	local animId = _resolvedAnimIds[animKey]
+	if not animId or animId == "" then
+		return false
+	end
+	local player = Players:GetPlayerByUserId(casterUserId)
+	local character = if player then player.Character else nil
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local animator = if humanoid then humanoid:FindFirstChildOfClass("Animator") else nil
+	if not animator then
+		return false
+	end
+	local anim = Instance.new("Animation")
+	anim.AnimationId = animId
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	anim:Destroy()
+	if ok and track then
+		track.Priority = Enum.AnimationPriority.Action
+		track:Play(0.06)
+		return true
+	end
+	return false
+end
 
 local MAX_PITCH_RAD = math.rad(45)
 local AIM_BLEND_SPEED = 14
@@ -716,6 +770,8 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		state.Action = (if step == 1 then "AmpMelee1" elseif step == 2 then "AmpMelee2" else "AmpMelee3") :: AnimAction
 		state.ActionStart = now
 		state.ActionDuration = MELEE_DURATIONS[step] or 0.28
+		local animKey = "AmpSwing" .. tostring(step)
+		state.UsingCustomAnim = playCustomAnimation(payload.CasterUserId, animKey)
 	elseif payload.ActionId == "DrainStart" then
 		state.Action = "Drain"
 		state.ActionStart = now
@@ -870,9 +926,11 @@ local function onPreSimulation(dt: number)
 			accumulateShockwavePose(rig, offsets, progress)
 			activePose = "Shockwave"
 		elseif state.Action == "AmpMelee1" or state.Action == "AmpMelee2" or state.Action == "AmpMelee3" then
-			local step = if state.Action == "AmpMelee1" then 1 elseif state.Action == "AmpMelee2" then 2 else 3
-			local progress = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
-			accumulateAmpSwing(rig, offsets, step, progress)
+			if not state.UsingCustomAnim then
+				local step = if state.Action == "AmpMelee1" then 1 elseif state.Action == "AmpMelee2" then 2 else 3
+				local progress = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
+				accumulateAmpSwing(rig, offsets, step, progress)
+			end
 			activePose = state.Action
 		else
 			if state.AimWeight > 0.01 then
@@ -909,6 +967,8 @@ function CombatAnimationController.Start(vfxRemote: RemoteEvent, stateSyncRemote
 	if #_connections > 0 then
 		CombatAnimationController.Stop()
 	end
+
+	registerCustomAnimations()
 
 	table.insert(_connections, vfxRemote.OnClientEvent:Connect(onVfxBroadcast))
 	table.insert(_connections, stateSyncRemote.OnClientEvent:Connect(onStateSync))

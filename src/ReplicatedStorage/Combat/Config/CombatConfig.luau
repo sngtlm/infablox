@@ -552,6 +552,13 @@ local CombatConfig: CombatConfigType = {
 		}),
 	}),
 
+	Animations = table.freeze({
+		AmpDraw = "",
+		AmpSwing1 = "",
+		AmpSwing2 = "",
+		AmpSwing3 = "",
+	}),
+
 	AllowedActions = table.freeze({
 		AmpMelee = true,
 		LightningBolt = true,

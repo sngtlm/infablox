@@ -40,8 +40,11 @@ local HOLSTER_C0_PROC = CFrame.new(0, 0.25, 0.68) * CFrame.Angles(0, 0, math.rad
 local HAND_C0_R15_PROC = CFrame.new(0, -0.15, -0.40) * CFrame.Angles(math.rad(-80), 0, 0)
 local HAND_C0_R6_PROC = CFrame.new(0, -1.00, -0.45) * CFrame.Angles(math.rad(-80), 0, 0)
 
--- Imported AmpModel offsets (-Z prong axis)
-local HOLSTER_C0_ASSET = CFrame.new(0, 0.25, 0.68) * CFrame.Angles(math.rad(90), 0, math.rad(32))
+-- Imported AmpModel offsets (-Z prong axis, +Z handle axis, +-X crossbar flat in XY plane)
+local HOLSTER_Z_AXIS = Vector3.new(1, 1.15, 0).Unit -- Handle (+Z) points up-right over right shoulder; Prongs (-Z) point down-left toward left hip
+local HOLSTER_Y_AXIS = Vector3.new(0, 0, 1) -- Flat normal points straight back so crossbar lies flush/parallel to the back
+local HOLSTER_X_AXIS = HOLSTER_Y_AXIS:Cross(HOLSTER_Z_AXIS).Unit
+local HOLSTER_C0_ASSET = CFrame.fromMatrix(Vector3.new(0.25, 0.45, 0.70), HOLSTER_X_AXIS, HOLSTER_Y_AXIS, HOLSTER_Z_AXIS)
 local HAND_C0_R15_ASSET = CFrame.new(0, -0.15, -0.25) * CFrame.Angles(math.rad(12), 0, 0)
 local HAND_C0_R6_ASSET = CFrame.new(0, -1.00, -0.25) * CFrame.Angles(math.rad(12), 0, 0)
 
@@ -282,8 +285,18 @@ local function setHolstered(record: AmpRecord)
 	end
 	record.Weld.Part0 = record.HolsterPart
 	record.Weld.C0 = if record.IsAssetModel then HOLSTER_C0_ASSET else HOLSTER_C0_PROC
-	record.TipLight.Brightness = 1.6
+	record.TipLight.Enabled = false
 	record.EnergyTrail.Enabled = false
+	for _, beam in record.ArcBeams do
+		if beam.Parent then
+			beam.Enabled = false
+		end
+	end
+	for _, sparks in record.TipSparks do
+		if sparks.Parent then
+			sparks.Enabled = false
+		end
+	end
 	record.Model:SetAttribute("AmpState", "Holstered")
 end
 
@@ -297,7 +310,18 @@ local function setActive(record: AmpRecord)
 	else
 		record.Weld.C0 = if record.IsR15 then HAND_C0_R15_PROC else HAND_C0_R6_PROC
 	end
+	record.TipLight.Enabled = true
 	record.TipLight.Brightness = 3.2
+	for _, beam in record.ArcBeams do
+		if beam.Parent then
+			beam.Enabled = true
+		end
+	end
+	for _, sparks in record.TipSparks do
+		if sparks.Parent then
+			sparks.Enabled = true
+		end
+	end
 	record.Model:SetAttribute("AmpState", "Active")
 end
 
@@ -389,7 +413,7 @@ function AmpPropService.EquipForSwing(player: Player)
 		return
 	end
 
-	local activeDuration = CombatConfig.ComboWindowSeconds + 0.4
+	local activeDuration = 2.2
 	local holsterAt = os.clock() + activeDuration
 	record.HolsterAt = holsterAt
 	setActive(record)
@@ -403,6 +427,15 @@ function AmpPropService.EquipForSwing(player: Player)
 			setHolstered(current)
 		end
 	end)
+end
+
+function AmpPropService.Sheathe(player: Player)
+	local record = _playerAmps[player]
+	if not record or not record.Model.Parent then
+		return
+	end
+	record.HolsterAt = 0
+	setHolstered(record)
 end
 
 function AmpPropService.SetKarmaAlignment(player: Player, alignment: KarmaAlignment)

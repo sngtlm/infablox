@@ -339,6 +339,13 @@ export type AudioConfig = {
 	TetherFire: SoundSpec,
 }
 
+export type AnimationsConfig = {
+	AmpDraw: string,
+	AmpSwing1: string,
+	AmpSwing2: string,
+	AmpSwing3: string,
+}
+
 export type CombatConfigType = {
 	DefaultMaxEnergy: number,
 	DefaultMaxHealth: number,
@@ -364,6 +371,7 @@ export type CombatConfigType = {
 	Stagger: StaggerConfig,
 	ElectricTarget: ElectricTargetConfig,
 	Audio: AudioConfig,
+	Animations: AnimationsConfig,
 	AllowedActions: { [string]: boolean },
 }
 
