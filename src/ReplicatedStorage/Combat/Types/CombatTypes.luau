@@ -1,0 +1,336 @@
+--!strict
+
+export type ActionState = "Idle" | "Attacking" | "Staggered" | "Draining"
+
+export type KarmaAlignment = "Good" | "Evil"
+
+export type KarmaPalette = {
+	Core: Color3,
+	Primary: Color3,
+	Secondary: Color3,
+	Light: Color3,
+}
+
+export type KarmaConfig = {
+	DefaultKarma: number,
+	MinKarma: number,
+	MaxKarma: number,
+	Palettes: {
+		Good: KarmaPalette,
+		Evil: KarmaPalette,
+	},
+}
+
+export type CombatActionId =
+	"AmpMelee"
+	| "LightningBolt"
+	| "Shockwave"
+	| "ShockGrenade"
+	| "DrainStart"
+	| "DrainStop"
+	| "ThrustersStart"
+	| "ThrustersStop"
+	| "ThunderDropStart"
+	| "ThunderDropImpact"
+	| "GrindStart"
+	| "GrindStop"
+	| "IonicVortex"
+	| "KineticGrab"
+	| "KineticThrow"
+	| "ToggleKarma"
+
+export type VfxEventId =
+	CombatActionId
+	| "LightningBoltImpact"
+	| "ShockGrenadeThrow"
+	| "ShockGrenadeBounce"
+	| "ShockGrenadeDetonate"
+	| "IonicVortexStart"
+	| "IonicVortexEnd"
+	| "KineticGrabStart"
+	| "KineticGrabEnd"
+	| "ElectricExplosion"
+
+export type CombatStateSnapshot = {
+	Energy: number,
+	MaxEnergy: number,
+	Health: number,
+	MaxHealth: number,
+	ActionState: ActionState,
+	ComboStep: number,
+	Karma: number,
+	KarmaAlignment: KarmaAlignment,
+}
+
+export type ActionRequestPayload = {
+	ActionId: CombatActionId,
+	AimDirection: Vector3?,
+	AimTarget: Vector3?,
+}
+
+export type TargetStaggeredPayload = {
+	TargetModel: Model,
+	Position: Vector3,
+	StaggerDuration: number,
+}
+
+export type VfxBroadcastPayload = {
+	CasterUserId: number,
+	ActionId: VfxEventId,
+	KarmaAlignment: KarmaAlignment?,
+	ComboStep: number?,
+	Origin: Vector3?,
+	Direction: Vector3?,
+	Forward: Vector3?,
+	Speed: number?,
+	MaxRange: number?,
+	ProjectileId: number?,
+	HitPosition: Vector3?,
+	HitPositions: { Vector3 }?,
+	HitTargets: { Model }?,
+	DidHit: boolean?,
+	TriggerSkeletonFlash: boolean?,
+	SourcePosition: Vector3?,
+	TargetPart: BasePart?,
+	TargetModel: Model?,
+	Duration: number?,
+	Radius: number?,
+}
+
+export type AmpHitConfig = {
+	Damage: number,
+	Cooldown: number,
+	CastRecovery: number,
+	EnergyCost: number,
+	EnergyGainOnHit: number,
+	Range: number,
+	HitboxSize: Vector3,
+	StaggerDuration: number,
+	KnockbackSpeed: number,
+	KnockbackDuration: number,
+}
+
+export type BoltConfig = {
+	Damage: number,
+	Cooldown: number,
+	CastRecovery: number,
+	EnergyCost: number,
+	Range: number,
+	Speed: number,
+	ProjectileSpeed: number,
+	ProjectileRadius: number,
+	SkeletonFlashEveryHits: number,
+	KnockbackSpeed: number,
+	KnockbackDuration: number,
+}
+
+export type DrainConfig = {
+	Range: number,
+	BreakRangeBuffer: number,
+	EnergyPerSecond: number,
+	Cooldown: number,
+	TickInterval: number,
+	SourceTag: string,
+}
+
+export type StaggerConfig = {
+	DefaultDuration: number,
+}
+
+export type ShockwaveConfig = {
+	EnergyCost: number,
+	Cooldown: number,
+	CastRecovery: number,
+	Range: number,
+	ConeAngleDegrees: number,
+	Damage: number,
+	StaggerDuration: number,
+	KnockbackSpeed: number,
+	UpwardLift: number,
+	KnockbackDuration: number,
+	PhysicsImpulse: number,
+}
+
+export type ThrustersConfig = {
+	MaxFallSpeed: number,
+	MaxHoverDuration: number,
+	AirControlSpeed: number,
+}
+
+export type ThunderDropConfig = {
+	MinHeight: number,
+	Cooldown: number,
+	DiveSpeed: number,
+	BaseRadius: number,
+	MaxRadius: number,
+	MaxScaleHeight: number,
+	BaseDamage: number,
+	MaxDamage: number,
+	StaggerDuration: number,
+	KnockbackSpeed: number,
+	UpwardLift: number,
+	PhysicsImpulse: number,
+}
+
+export type ShockGrenadeConfig = {
+	EnergyCost: number,
+	Cooldown: number,
+	CastRecovery: number,
+	ThrowSpeed: number,
+	UpwardBoost: number,
+	Gravity: number,
+	FuseDuration: number,
+	Radius: number,
+	Damage: number,
+	StaggerDuration: number,
+	KnockbackSpeed: number,
+	UpwardLift: number,
+	PhysicsImpulse: number,
+	BounceRestitution: number,
+	MaxBounces: number,
+}
+
+export type GrindConfig = {
+	Tag: string,
+	SnapRadius: number,
+	GrindSpeed: number,
+	EnergyPerSecond: number,
+	JumpUpBoost: number,
+	JumpForwardBoost: number,
+	RegrabCooldown: number,
+	RailEndExitBoost: number,
+}
+
+export type IonicVortexConfig = {
+	EnergyCost: number,
+	Cooldown: number,
+	CastRecovery: number,
+	Duration: number,
+	TravelSpeed: number,
+	PullRadius: number,
+	DamageRadius: number,
+	TickInterval: number,
+	DamagePerTick: number,
+	PullStrength: number,
+	SwirlStrength: number,
+	LiftSpeed: number,
+	FinalFlingSpeed: number,
+	PhysicsPullImpulse: number,
+}
+
+export type ParkourConfig = {
+	WallDetectDistance: number,
+	LedgeClearanceHeight: number,
+	MinLedgeHeight: number,
+	MaxLedgeHeight: number,
+	MantleDuration: number,
+	LedgeHopUpVelocity: number,
+	LedgeHopCooldown: number,
+	ShimmySpeed: number,
+}
+
+export type KineticPulseConfig = {
+	EnergyCost: number,
+	Cooldown: number,
+	GrabRange: number,
+	GrabConeDegrees: number,
+	HoldDistance: number,
+	HoldHeightOffset: number,
+	MaxHoldDuration: number,
+	ThrowSpeed: number,
+	UpwardBoost: number,
+	ImpactDamage: number,
+	ImpactRadius: number,
+	StaggerDuration: number,
+}
+
+export type ElectricTargetConfig = {
+	Tag: string,
+	ExplosionRadius: number,
+	ExplosionDamage: number,
+	ExplosionStaggerDuration: number,
+	ExplosionKnockbackSpeed: number,
+	ExplosionKnockbackDuration: number,
+	RespawnDelay: number,
+}
+
+export type SoundEqSpec = {
+	LowGain: number,
+	MidGain: number,
+	HighGain: number,
+}
+
+export type SoundLayerSpec = {
+	SoundId: string,
+	Volume: number,
+	BasePitch: number,
+	PitchJitter: number,
+	StartTime: number?,
+	MaxDuration: number?,
+	Distortion: number?,
+	Eq: SoundEqSpec?,
+}
+
+export type SoundSpec = {
+	SoundId: string,
+	Volume: number,
+	BasePitch: number,
+	PitchJitter: number,
+	RollOffMaxDistance: number,
+	Looped: boolean,
+	StartTime: number?,
+	MaxDuration: number?,
+	ReplacePrevious: boolean?,
+	Distortion: number?,
+	Eq: SoundEqSpec?,
+	SecondaryLayer: SoundLayerSpec?,
+}
+
+export type AudioConfig = {
+	LightningCast: SoundSpec,
+	LightningImpact: SoundSpec,
+	AmpSwing1: SoundSpec,
+	AmpSwing2: SoundSpec,
+	AmpSwing3: SoundSpec,
+	AmpHit: SoundSpec,
+	DrainLoop: SoundSpec,
+	ElectricExplosion: SoundSpec,
+	Shockwave: SoundSpec,
+	ThrustersLoop: SoundSpec,
+	ThunderDropImpact: SoundSpec,
+	GrenadeThrow: SoundSpec,
+	GrenadeBeep: SoundSpec,
+	GrenadeDetonate: SoundSpec,
+	GrindLoop: SoundSpec,
+	IonicVortexCast: SoundSpec,
+	IonicVortexLoop: SoundSpec,
+	KineticGrabLoop: SoundSpec,
+	KineticThrow: SoundSpec,
+}
+
+export type CombatConfigType = {
+	DefaultMaxEnergy: number,
+	DefaultMaxHealth: number,
+	ComboWindowSeconds: number,
+	ComboResetCooldown: number,
+	MaxComboStep: number,
+	AmpMelee: { AmpHitConfig },
+	AmpCombo: { AmpHitConfig },
+	LightningBolt: BoltConfig,
+	Shockwave: ShockwaveConfig,
+	ShockGrenade: ShockGrenadeConfig,
+	Thrusters: ThrustersConfig,
+	ThunderDrop: ThunderDropConfig,
+	Grind: GrindConfig,
+	IonicVortex: IonicVortexConfig,
+	Parkour: ParkourConfig,
+	KineticPulse: KineticPulseConfig,
+	Karma: KarmaConfig,
+	Drain: DrainConfig,
+	Stagger: StaggerConfig,
+	ElectricTarget: ElectricTargetConfig,
+	Audio: AudioConfig,
+	AllowedActions: { [string]: boolean },
+}
+
+return {}
