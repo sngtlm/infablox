@@ -425,5 +425,31 @@ for area in ctx.window.screen.areas:
         view.shading.show_cavity=True
 b.ops.export_scene.gltf(filepath=str(D/'FrenchQuarterCorner.glb'),export_format='GLB',use_selection=True,use_active_scene=True,export_yup=True,export_animations=False)
 (D/'modules.json').write_text(json.dumps(data,indent=1)+'\n')
+# Editable lettering mirrors Studio's SurfaceGui pass. Keep it out of the GLB.
+def add_lettering(scene):
+    import bpy
+    from math import pi, sin, cos
+    group=next(c for c in scene.collection.children if c.name.startswith('Signs'))
+    def glyph(label,letter,x,y,z,angle,size,finish):
+        font=bpy.data.curves.new(label,'FONT')
+        font.body=letter
+        font.align_x='CENTER'
+        font.align_y='CENTER'
+        font.size=size*.28
+        font.extrude=.009
+        font.bevel_depth=.006
+        font.materials.append(next(o for o in group.objects if o.name.startswith('FQ_Signs_'+finish)).data.materials[0])
+        obj=bpy.data.objects.new(label,font)
+        group.objects.link(obj)
+        obj.location=(x*.28,y*.28,z*.28)
+        obj.rotation_euler=(pi/2,0,angle)
+    for i,ch in enumerate('LIVE JAZZ'):
+        if ch==' ':continue
+        a=(i+.5)*pi/18
+        glyph('Marquee_%02d'%i,ch,15+10.94*sin(a),-12-10.94*cos(a),12.05,a,1.88,'Glow')
+    for side in (1,-1):
+        for i,ch in enumerate('DINER'):
+            glyph('Blade_%d_%d'%(side,i),ch,24.35,2-side*.51,21.48+(2-i)*2.65,0 if side==1 else pi,2.78,'Ice')
+add_lettering(b.context.scene)
 b.data.libraries.write(str(D/'FrenchQuarterCorner.blend'),{s},fake_user=True,compress=True)
 print('FQ result',len(data['meshes']),sum(v[-1] for v in data['meshes'].values()),len(solids))

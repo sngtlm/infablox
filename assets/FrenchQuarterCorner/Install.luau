@@ -529,16 +529,16 @@ local function lettering(name:string,cf:CFrame,w:number,h:number,word:string,col
  text.TextStrokeTransparency=.38 text.TextStrokeColor3=Color3.fromHex('db3931')
  text.Parent=gui
 end
-local title="LIVE NUDES"
+local title="LIVE JAZZ"
 for i=1,#title do
- local angle=(i-.5)*math.pi/20
+ local angle=(i-.5)*math.pi/18
  if title:sub(i,i)~=' ' then
   lettering('Marquee_'..i,loc(15+10.915*math.sin(angle),-12-10.915*math.cos(angle),12.05,angle+math.pi),1.51,1.62,title:sub(i,i),'ffe4a7')
  end
 end
 for _,f in {-1,1} do
- for i=1,6 do
-  lettering('Blade_'..i,loc(24.35,2-f*.49,21.48+(3.5-i)*2.29,if f==1 then math.pi else 0),2.42,2.18,string.sub("LIQUOR",i,i),'bdeaff')
+ for i=1,5 do
+  lettering('Blade_'..i,loc(24.35,2-f*.49,21.48+(3-i)*2.65,if f==1 then math.pi else 0),2.42,2.18,string.sub("DINER",i,i),'bdeaff')
  end
 end
 for _,v in data.lights do
