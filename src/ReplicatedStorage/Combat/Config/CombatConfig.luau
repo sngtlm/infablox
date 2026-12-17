@@ -193,6 +193,16 @@ local CombatConfig: CombatConfigType = {
 		PingDuration = 3.5,
 	}),
 
+	LightningTether = table.freeze({
+		EnergyCost = 15,
+		Cooldown = 1.8,
+		MaxRange = 85,
+		PullSpeed = 95,
+		MaxPullDuration = 0.65,
+		ReleaseUpBoost = 32,
+		StopDistance = 6.5,
+	}),
+
 	Karma = table.freeze({
 		DefaultKarma = 50,
 		MinKarma = -100,
@@ -531,6 +541,18 @@ local CombatConfig: CombatConfigType = {
 			ReplacePrevious = true,
 			Eq = table.freeze({ LowGain = 5.5, MidGain = 3.0, HighGain = -1.5 }),
 		}),
+		TetherFire = table.freeze({
+			SoundId = "rbxassetid://122898241692939", -- Snappy high-voltage whip/zip
+			Volume = 0.90,
+			BasePitch = 1.32,
+			PitchJitter = 0.06,
+			RollOffMaxDistance = 110,
+			Looped = false,
+			StartTime = 0.02,
+			MaxDuration = 0.35,
+			ReplacePrevious = true,
+			Eq = table.freeze({ LowGain = 5.0, MidGain = 3.0, HighGain = -0.5 }),
+		}),
 	}),
 
 	AllowedActions = table.freeze({
@@ -550,6 +572,7 @@ local CombatConfig: CombatConfigType = {
 		KineticGrab = true,
 		KineticThrow = true,
 		RadarPulse = true,
+		LightningTether = true,
 		ToggleKarma = true,
 	}),
 }

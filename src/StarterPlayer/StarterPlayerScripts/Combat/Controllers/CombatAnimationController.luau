@@ -868,6 +868,15 @@ local function onPreSimulation(dt: number)
 			local progress = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
 			accumulateKineticThrowPose(rig, offsets, progress)
 			activePose = "KineticThrow"
+		elseif isLocal and localPlayer and localPlayer:GetAttribute("IsTethering") == true then
+			if rig.IsR15 then
+				offsets.RightShoulder = blendInto(offsets.RightShoulder, CFrame.Angles(math.rad(115), 0, math.rad(-10)), 1)
+				offsets.LeftShoulder = blendInto(offsets.LeftShoulder, CFrame.Angles(math.rad(-25), 0, math.rad(-28)), 1)
+				offsets.TorsoJoint = blendInto(offsets.TorsoJoint, CFrame.Angles(math.rad(-20), 0, 0), 1)
+			else
+				offsets.RightShoulder = blendInto(offsets.RightShoulder, CFrame.Angles(0, 0, math.rad(115)), 1)
+			end
+			activePose = "LightningTether"
 		elseif isLocal and localPlayer and localPlayer:GetAttribute("IsKineticHolding") == true then
 			accumulateKineticHoldPose(rig, offsets)
 			activePose = "KineticHold"

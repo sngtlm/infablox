@@ -38,6 +38,7 @@ export type CombatActionId =
 	| "KineticGrab"
 	| "KineticThrow"
 	| "RadarPulse"
+	| "LightningTether"
 	| "ToggleKarma"
 
 export type VfxEventId =
@@ -261,6 +262,16 @@ export type RadarPulseConfig = {
 	PingDuration: number,
 }
 
+export type LightningTetherConfig = {
+	EnergyCost: number,
+	Cooldown: number,
+	MaxRange: number,
+	PullSpeed: number,
+	MaxPullDuration: number,
+	ReleaseUpBoost: number,
+	StopDistance: number,
+}
+
 export type ElectricTargetConfig = {
 	Tag: string,
 	ExplosionRadius: number,
@@ -325,6 +336,7 @@ export type AudioConfig = {
 	KineticThrow: SoundSpec,
 	ShardCollect: SoundSpec,
 	RadarPulse: SoundSpec,
+	TetherFire: SoundSpec,
 }
 
 export type CombatConfigType = {
@@ -346,6 +358,7 @@ export type CombatConfigType = {
 	KineticPulse: KineticPulseConfig,
 	BlastShard: BlastShardConfig,
 	RadarPulse: RadarPulseConfig,
+	LightningTether: LightningTetherConfig,
 	Karma: KarmaConfig,
 	Drain: DrainConfig,
 	Stagger: StaggerConfig,

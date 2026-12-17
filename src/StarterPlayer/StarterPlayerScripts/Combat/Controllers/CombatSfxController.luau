@@ -833,6 +833,8 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		if payload.Origin then
 			playOneShot(audio.ShardCollect, "ShardCollect", payload.CasterUserId, nil, payload.Origin)
 		end
+	elseif payload.ActionId == "LightningTether" then
+		playOneShot(audio.TetherFire, "TetherFire", payload.CasterUserId, casterRoot, payload.Origin)
 	elseif payload.ActionId == "DrainStart" then
 		startDrainSound(payload.CasterUserId, payload.Origin)
 	elseif payload.ActionId == "DrainStop" then

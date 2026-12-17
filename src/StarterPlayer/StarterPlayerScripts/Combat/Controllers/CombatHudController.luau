@@ -53,6 +53,8 @@ local _coreEmblemStroke: UIStroke? = nil
 local _karmaUpperSegs: { Frame } = {}
 local _karmaLowerSegs: { Frame } = {}
 local _shardsLabel: TextLabel? = nil
+local _lastKnownMaxEnergy: number = 100
+local _coreUpgradeFlashUntil: number = 0
 local _vignetteFrame: Frame? = nil
 local _vignetteEdges: { Frame } = {}
 local _crosshairFrame: Frame? = nil
@@ -640,7 +642,7 @@ local function refreshBatteryAndVignette(now: number)
 	for _, seg in _karmaLowerSegs do
 		seg.BackgroundTransparency = if isEvil then 0 else 0.72
 	end
-	for _, node in _batteryCores do
+	for _, node in _coreVisuals do
 		node.Glow.BackgroundColor3 = karmaPalette.Primary
 		node.Center.BackgroundColor3 = karmaPalette.Core
 		node.Stroke.Color = karmaPalette.Core
@@ -648,16 +650,24 @@ local function refreshBatteryAndVignette(now: number)
 	for _, link in _arcLinks do
 		link.Bar.BackgroundColor3 = karmaPalette.Primary
 	end
+	if snapshot.MaxEnergy > _lastKnownMaxEnergy then
+		_lastKnownMaxEnergy = snapshot.MaxEnergy
+		_coreUpgradeFlashUntil = now + 1.2
+	end
 	if _shardsLabel then
 		local shards = snapshot.BlastShards or 0
 		local perCore = CombatConfig.BlastShard.ShardsPerCore
 		local maxShards = perCore * CombatConfig.BlastShard.MaxBonusCores
-		if shards >= maxShards then
+		if now < _coreUpgradeFlashUntil then
+			_shardsLabel.Text = "CORE UPGRADE!"
+			_shardsLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+		elseif shards >= maxShards then
 			_shardsLabel.Text = "Shards: MAX"
+			_shardsLabel.TextColor3 = karmaPalette.Core
 		else
 			_shardsLabel.Text = string.format("Shards: %d/%d", shards % perCore, perCore)
+			_shardsLabel.TextColor3 = karmaPalette.Core
 		end
-		_shardsLabel.TextColor3 = karmaPalette.Core
 	end
 
 	-- Full-screen crimson damage vignette

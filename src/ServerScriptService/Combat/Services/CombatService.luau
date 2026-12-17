@@ -1884,6 +1884,58 @@ local function handleRadarPulse(player: Player, now: number)
 	})
 end
 
+local function handleLightningTether(player: Player, aimTarget: Vector3, now: number)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local rootPart = if character then getRootPart(character) else nil
+	if not character or not humanoid or humanoid.Health <= 0 or not rootPart then
+		return
+	end
+
+	local cfg = CombatConfig.LightningTether
+	if not PlayerCombatState.HasEnergy(player, cfg.EnergyCost) then
+		return
+	end
+
+	local origin = getBoltOrigin(character) or (rootPart.Position + Vector3.new(0, 0.5, 0))
+	local offset = aimTarget - origin
+	if offset.Magnitude < 1e-3 then
+		return
+	end
+	local dir = offset.Unit
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { character }
+	rayParams.IgnoreWater = true
+	rayParams.RespectCanCollide = true
+
+	local result = workspace:Raycast(origin, dir * cfg.MaxRange, rayParams)
+	if not result then
+		return
+	end
+
+	-- Only anchor to solid world geometry/structures (not living humanoids)
+	local targetModel, targetHum = findTargetCharacter(result.Instance)
+	if targetModel and targetHum and targetHum.Health > 0 then
+		return
+	end
+
+	if not PlayerCombatState.ConsumeEnergy(player, cfg.EnergyCost) then
+		return
+	end
+
+	PlayerCombatState.SetCooldown(player, "LightningTether", cfg.Cooldown, now)
+
+	broadcastVfx({
+		CasterUserId = player.UserId,
+		ActionId = "LightningTether",
+		Origin = origin,
+		HitPosition = result.Position,
+		DidHit = true,
+	})
+end
+
 local function handleDrainStart(player: Player, now: number)
 	local character = player.Character
 	if not character then
@@ -2052,6 +2104,12 @@ local function onActionRequest(player: Player, rawPayload: unknown)
 			return
 		end
 		handleKineticGrab(player, aimTarget, now)
+	elseif actionId == "LightningTether" then
+		local aimTarget = isFiniteVector3(payloadTable.AimTarget)
+		if not aimTarget then
+			return
+		end
+		handleLightningTether(player, aimTarget, now)
 	elseif actionId == "ThunderDropStart" then
 		handleThunderDropStart(player, now)
 	elseif actionId == "DrainStart" then

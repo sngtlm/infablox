@@ -56,6 +56,7 @@ local _activeBoltProjectiles: { [number]: ActiveBoltProjectile } = {}
 local _activeGrenadeVfx: { [number]: ActiveGrenadeVfx } = {}
 local _activeVortexVfx: { [number]: { Cleanup: () -> () } } = {}
 local _activeKineticVfx: { [number]: { Cleanup: () -> () } } = {}
+local _shardBaseY: { [BasePart]: number } = {}
 local _localPredictedProjectiles: { ActiveBoltProjectile } = {}
 local _rng = Random.new()
 
@@ -2065,10 +2066,24 @@ local function renderRadarPulseVfx(origin: Vector3, range: number, alignment: Ka
 
 	local dome = createVfxPart("RadarDome", Vector3.new(4, 4, 4), CFrame.new(origin), palette.Primary, folder)
 	dome.Shape = Enum.PartType.Ball
-	dome.Transparency = 0.55
+	dome.Transparency = 0.62
+
+	local groundRing = createVfxPart(
+		"RadarGroundRing",
+		Vector3.new(0.25, 4, 4),
+		CFrame.new(origin - Vector3.new(0, 2.2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		palette.Core,
+		folder
+	)
+	groundRing.Shape = Enum.PartType.Cylinder
+	groundRing.Transparency = 0.15
 
 	TweenService:Create(dome, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Size = Vector3.new(range * 1.4, range * 1.4, range * 1.4),
+		Transparency = 1,
+	}):Play()
+	TweenService:Create(groundRing, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.12, range * 1.8, range * 1.8),
 		Transparency = 1,
 	}):Play()
 	task.delay(0.92, function()
@@ -2155,6 +2170,75 @@ local function renderShardCollectVfx(origin: Vector3, alignment: KarmaAlignment?
 		if folder.Parent then
 			folder:Destroy()
 		end
+	end)
+end
+
+local function renderLightningTetherVfx(casterUserId: number, hitPosition: Vector3, alignment: KarmaAlignment?)
+	local palette = getPalette(alignment)
+	local player = Players:GetPlayerByUserId(casterUserId)
+	local character = if player then player.Character else nil
+	local hand: BasePart? = if character
+		then (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+		else nil
+	if not hand or not hand:IsA("BasePart") then
+		return
+	end
+
+	local parentContainer: Instance = workspace.CurrentCamera or workspace
+	local folder = Instance.new("Folder")
+	folder.Name = "LightningTetherVfx"
+	folder.Parent = parentContainer
+
+	local anchor = createVfxPart("TetherAnchor", Vector3.new(0.9, 0.9, 0.9), CFrame.new(hitPosition), palette.Core, folder)
+	anchor.Shape = Enum.PartType.Ball
+	local light = Instance.new("PointLight")
+	light.Color = palette.Light
+	light.Brightness = 5
+	light.Range = 14
+	light.Parent = anchor
+
+	local att0 = Instance.new("Attachment")
+	att0.Name = "TetherHandAtt"
+	att0.Parent = hand
+	local att1 = Instance.new("Attachment")
+	att1.Name = "TetherAnchorAtt"
+	att1.Parent = anchor
+
+	local beam = Instance.new("Beam")
+	beam.Name = "LightningTetherBeam"
+	beam.Attachment0 = att0
+	beam.Attachment1 = att1
+	beam.Color = ColorSequence.new(palette.Core, palette.Primary)
+	beam.LightEmission = 1
+	beam.LightInfluence = 0
+	beam.FaceCamera = true
+	beam.Segments = 10
+	beam.Width0 = 0.28
+	beam.Width1 = 0.16
+	beam.Parent = folder
+
+	local maxDur = CombatConfig.LightningTether.MaxPullDuration
+	local startTime = os.clock()
+	local conn: RBXScriptConnection
+	local function cleanup()
+		if conn then
+			conn:Disconnect()
+		end
+		if att0.Parent then
+			att0:Destroy()
+		end
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end
+
+	conn = RunService.RenderStepped:Connect(function()
+		if not hand.Parent or not folder.Parent or (os.clock() - startTime) >= maxDur then
+			cleanup()
+			return
+		end
+		beam.CurveSize0 = _rng:NextNumber(-1.2, 1.2)
+		beam.CurveSize1 = _rng:NextNumber(-1.2, 1.2)
 	end)
 end
 
@@ -2300,6 +2384,10 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		if payload.Origin then
 			renderShardCollectVfx(payload.Origin, payload.KarmaAlignment)
 		end
+	elseif payload.ActionId == "LightningTether" then
+		if payload.HitPosition then
+			renderLightningTetherVfx(payload.CasterUserId, payload.HitPosition, payload.KarmaAlignment)
+		end
 	elseif payload.ActionId == "DrainStart" then
 		startDrainVfx(payload.CasterUserId, payload.Origin, payload.SourcePosition, payload.TargetPart)
 	elseif payload.ActionId == "DrainStop" then
@@ -2314,6 +2402,31 @@ end
 function CombatVfxController.Start(stateSyncRemote: RemoteEvent, vfxBroadcastRemote: RemoteEvent)
 	table.insert(_connections, stateSyncRemote.OnClientEvent:Connect(onStateSync))
 	table.insert(_connections, vfxBroadcastRemote.OnClientEvent:Connect(onVfxBroadcast))
+	table.insert(
+		_connections,
+		RunService.RenderStepped:Connect(function(dt: number)
+			local now = os.clock()
+			for _, inst in CollectionService:GetTagged(CombatConfig.BlastShard.Tag) do
+				if inst:IsA("BasePart") and inst:IsDescendantOf(workspace) then
+					local baseY = _shardBaseY[inst]
+					if not baseY then
+						baseY = inst.Position.Y
+						_shardBaseY[inst] = baseY
+						if not inst:FindFirstChildOfClass("PointLight") then
+							local light = Instance.new("PointLight")
+							light.Color = Color3.fromRGB(95, 235, 255)
+							light.Brightness = 3
+							light.Range = 14
+							light.Parent = inst
+						end
+					end
+					local bobY = baseY + math.sin(now * 2.6 + inst.Position.X) * 0.45
+					local rot = inst.CFrame - inst.CFrame.Position
+					inst.CFrame = CFrame.new(inst.Position.X, bobY, inst.Position.Z) * rot * CFrame.Angles(0, math.rad(45 * dt), 0)
+				end
+			end
+		end)
+	)
 	stateSyncRemote:FireServer()
 end
 

@@ -229,6 +229,8 @@ function CombatCameraController.Start(vfxRemote: RemoteEvent?, stateSyncRemote: 
 					CombatCameraController.AddShake(0.65, 0.35)
 				elseif payload.ActionId == "KineticThrow" then
 					CombatCameraController.AddShake(0.28, 0.14)
+				elseif payload.ActionId == "LightningTether" then
+					CombatCameraController.AddShake(0.22, 0.12)
 				elseif payload.ActionId == "Shockwave" then
 		CombatCameraController.AddShake(0.45, 0.22)
 	elseif payload.ActionId == "AmpMelee" then

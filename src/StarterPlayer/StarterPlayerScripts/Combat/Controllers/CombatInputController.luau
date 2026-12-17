@@ -24,6 +24,7 @@ local _lastGrenadeRequestTime: number = 0
 local _lastVortexRequestTime: number = 0
 local _lastKineticRequestTime: number = 0
 local _lastRadarPulseTime: number = 0
+local _lastTetherTime: number = 0
 local _lastThunderDropTime: number = 0
 local _lastKarmaToggleTime: number = 0
 local _lastMeleeRequestTime: number = 0
@@ -47,6 +48,9 @@ local _lastWallHopTime: number = 0
 local _mantleStartPos: Vector3 = Vector3.zero
 local _mantleEndPos: Vector3 = Vector3.zero
 local _mantleElapsed: number = 0
+local _isTethering: boolean = false
+local _tetherTarget: Vector3 = Vector3.zero
+local _tetherElapsed: number = 0
 
 local function getAimDirection(): Vector3?
 	local camera = workspace.CurrentCamera
@@ -525,6 +529,88 @@ local function detectLedgeAt(character: Model, origin: Vector3, lookDir: Vector3
 	return flatNormal, topHit.Position, hangPos
 end
 
+local function stopTether(applyReleaseBoost: boolean)
+	if not _isTethering then
+		return
+	end
+	_isTethering = false
+	local lp = Players.LocalPlayer
+	if lp then
+		lp:SetAttribute("IsTethering", false)
+		if applyReleaseBoost then
+			local char = lp.Character
+			local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if root and root:IsA("BasePart") then
+				local vel = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity = Vector3.new(vel.X * 0.55, CombatConfig.LightningTether.ReleaseUpBoost, vel.Z * 0.55)
+			end
+		end
+	end
+end
+
+local function trySendLightningTether()
+	local remote = _actionRemote
+	if not remote or _isTethering then
+		return
+	end
+
+	local now = os.clock()
+	local cfg = CombatConfig.LightningTether
+	if (now - _lastTetherTime) < cfg.Cooldown then
+		return
+	end
+
+	local snapshot = CombatVfxController.GetLatestSnapshot()
+	if not snapshot or snapshot.ActionState ~= "Idle" or snapshot.Energy < cfg.EnergyCost then
+		return
+	end
+
+	local camera = workspace.CurrentCamera
+	local lp = Players.LocalPlayer
+	local character = if lp then lp.Character else nil
+	if not camera or not character then
+		return
+	end
+
+	local center = camera.ViewportSize * 0.5
+	local unitRay = camera:ViewportPointToRay(center.X, center.Y)
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { character }
+	rayParams.IgnoreWater = true
+	rayParams.RespectCanCollide = true
+
+	local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * cfg.MaxRange, rayParams)
+	if not hit then
+		return
+	end
+	-- Do not tether onto living humanoids
+	local cur: Instance? = hit.Instance
+	while cur and cur ~= workspace do
+		if cur:IsA("Model") and cur:FindFirstChildOfClass("Humanoid") then
+			return
+		end
+		cur = cur.Parent
+	end
+
+	stopThrusters(true)
+	stopGrinding(nil, true)
+	releaseLedge(0.25)
+
+	_lastTetherTime = now
+	_isTethering = true
+	_tetherTarget = hit.Position
+	_tetherElapsed = 0
+	if lp then
+		lp:SetAttribute("IsTethering", true)
+	end
+
+	remote:FireServer({
+		ActionId = "LightningTether",
+		AimTarget = hit.Position,
+	})
+end
+
 local function onTraversalHeartbeat(dt: number)
 	local lp = Players.LocalPlayer
 	local character = if lp then lp.Character else nil
@@ -549,6 +635,19 @@ local function onTraversalHeartbeat(dt: number)
 	end
 
 	local parkourCfg = CombatConfig.Parkour
+	if _isTethering then
+		local tetherCfg = CombatConfig.LightningTether
+		_tetherElapsed += dt
+		local toTarget = _tetherTarget - root.Position
+		local dist = toTarget.Magnitude
+		if dist <= tetherCfg.StopDistance or _tetherElapsed >= tetherCfg.MaxPullDuration then
+			stopTether(true)
+			return
+		end
+		root.AssemblyLinearVelocity = toTarget.Unit * tetherCfg.PullSpeed
+		return
+	end
+
 	if _isMantling then
 		_mantleElapsed += dt
 		local alpha = math.clamp(_mantleElapsed / math.max(0.05, parkourCfg.MantleDuration), 0, 1)
@@ -866,6 +965,9 @@ function CombatInputController.Start(
 					sendActionRequest("RadarPulse", false)
 				end
 				return
+			elseif input.KeyCode == Enum.KeyCode.V then
+				trySendLightningTether()
+				return
 			elseif input.KeyCode == Enum.KeyCode.K then
 				local now = os.clock()
 				if (now - _lastKarmaToggleTime) >= 0.3 then
@@ -874,6 +976,10 @@ function CombatInputController.Start(
 				end
 				return
 			elseif input.KeyCode == Enum.KeyCode.Space then
+				if _isTethering then
+					stopTether(true)
+					return
+				end
 				if _isLedgeHanging then
 					local lp = Players.LocalPlayer
 					local char = if lp then lp.Character else nil
