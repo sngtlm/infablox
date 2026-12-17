@@ -53,3 +53,12 @@ These rules govern all Luau code in this third-person action combat project (inF
 - Valid `ActionState` values are strictly `"Idle" | "Attacking" | "Staggered" | "Draining"`.
 - A player in `"Staggered"` cannot initiate attacks or draining until the server clears the stagger state.
 - Clean up all per-player state and connections on `Players.PlayerRemoving` to prevent memory leaks.
+
+---
+
+## 5. Role & Asset Boundaries
+
+- **Codex 6.3 Astra** owns 3D models, environment geometry (`Workspace/CityBlockout`, custom props, Amp mesh, Blast Shard meshes), and custom keyframe animations.
+- **Antigravity** owns Luau gameplay systems (`ReplicatedStorage/Combat`, `ServerScriptService/Combat`, `StarterPlayerScripts/Combat`), VFX, SFX, HUD, and wiring asset IDs.
+- **Animation Handoff:** Keep procedural poses in `CombatAnimationController.luau` as fallbacks, and read custom `AnimationId`s from `CombatConfig.Animations` so Astra's animations can be swapped in cleanly without rewriting controller logic.
+- **Model Handoff:** Scripts must target `CollectionService` tags (`GrindRail`, `PowerSource`, `BlastShard`, `ElectricTarget`) and standard rig parts rather than hardcoding geometry internals, so Astra can freely upgrade meshes and buildings without breaking combat scripts.
