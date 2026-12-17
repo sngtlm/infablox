@@ -8,6 +8,7 @@ local CombatHudController = require(script.Parent.Controllers.CombatHudControlle
 local CombatInputController = require(script.Parent.Controllers.CombatInputController)
 local CombatSfxController = require(script.Parent.Controllers.CombatSfxController)
 local CombatVfxController = require(script.Parent.Controllers.CombatVfxController)
+local LocomotionAnimationController = require(script.Parent.Controllers.LocomotionAnimationController)
 
 local remotesFolder = ReplicatedStorage:WaitForChild("Combat"):WaitForChild("Remotes")
 local actionRemote = remotesFolder:WaitForChild("CombatActionRequest") :: RemoteEvent
@@ -17,6 +18,7 @@ local vfxBroadcastRemote = remotesFolder:WaitForChild("CombatVfxBroadcast") :: R
 CombatCameraController.Start(vfxBroadcastRemote, stateSyncRemote)
 CombatHudController.Start(stateSyncRemote)
 CombatAnimationController.Start(vfxBroadcastRemote, stateSyncRemote)
+LocomotionAnimationController.Start()
 CombatSfxController.Start(vfxBroadcastRemote, stateSyncRemote)
 CombatVfxController.Start(stateSyncRemote, vfxBroadcastRemote)
 CombatInputController.Start(actionRemote, function(origin: Vector3, aimTarget: Vector3)
