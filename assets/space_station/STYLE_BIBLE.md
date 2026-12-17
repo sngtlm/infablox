@@ -1,0 +1,110 @@
+# InfaBlox Space Station — Master Style Bible & Modular Asset Standards
+
+This document defines the canonical architectural language, modular snap grid, shared PBR material system, pivot/export conventions, and hard-surface quality standards for the **InfaBlox Orbital Space Station** environment asset library. All future packs (Packs 2–7) **must** adhere to these exact datum lines, material names, and pivot rules so every asset snaps seamlessly with Pack 1.
+
+---
+
+## 1. Aesthetic Direction — "Spacious Far-Galaxy Orbital Station"
+
+- **Architectural Identity:** Monumental, sleek deep-space orbital infrastructure combining clean satin-white ceramic composite armor plating with heavy gunmetal titanium structural ribs, machined brushed-steel mechanical detailing, anodized hazard-brass utility accents, recessed cyan strip lighting, and dark space-grade armored glazing.
+- **inFAMOUS 2 Traversal & Combat Readability:**
+  - **High-Contrast Material Hierarchy:** Bright ceramic-white structural bays separate cleanly from dark titanium framing and high-contrast traversal landmarks.
+  - **Climb & Parkour Cues:** Dedicated climbable surfaces (`W09_Parkour_ClimbWall`) deliberately invert to a dark titanium body with bold, protruding brushed-steel ledges trimmed in anodized hazard brass (`MAT_Accent_HazardBrass`) spaced at clean `4`-stud vertical intervals (`Y = 4, 8, 12` studs in Roblox).
+  - **Vertical & Grapple Landmarks:** Double-height `32`-stud atrium columns (`W08_Atrium_Column`) feature vertical fluted ribs for wall-jumping and a `360°` mid-height glowing cyan collar (`Z = 16` studs) with cardinal brass tether anchor lugs for Lightning Tether readability.
+  - **Battle-Damaged Storytelling:** Damaged variants hot-swap 1:1 with standard pieces while exposing believable internal engineering—recessed dark structural I-beams, internal truss bracing, severed/bent brushed-steel and brass conduit pipes, and jagged fractured armor or glass edges.
+
+---
+
+## 2. Scale, Coordinate System & Export Conventions
+
+| Standard | Specification |
+| :--- | :--- |
+| **Unit Scale** | `1 Blender unit = 1 Roblox stud` (reference: R15 character ≈ `5.5` studs tall) |
+| **Standard Wall Module** | `16` studs wide (`X ∈ [-8, +8]`) × `16` studs tall (`Z ∈ [0, 16]`) |
+| **Double-Height Atrium Module** | `16` studs wide (`X ∈ [-8, +8]`) × `32` studs tall (`Z ∈ [0, 32]`) |
+| **Pillar / Trim Grid Increment** | `4`-stud modular increments (`4 × 16 × 4` corner pillars, `6 × 32 × 6` atrium columns, `12 × 32 × 6` buttresses) |
+| **Pivot Origin** | **Bottom-center `(0, 0, 0)`**, resting flat on `Z = 0` (`min_Z = 0.000`) |
+| **Forward Axis** | Facing forward along **`-Y`** in Blender → exported via `axis_forward='-Z'`, `axis_up='Y'` so front maps cleanly to Roblox **`-Z`** (`LookVector`) and up maps to **`+Y`** |
+| **Transforms & Topology** | Applied transforms (`Loc = (0,0,0)`, `Rot = (0,0,0)`, `Scale = (1,1,1)`), outward-facing normals, zero ngons (`≤ 4` verts per face for clean tangent space), zero Z-fighting coplanar faces |
+| **UV Mapping** | Non-distorted triplanar box-projected UVs scaled at **`1 UV tile = 8 studs`** for seamless Roblox `SurfaceAppearance` compatibility |
+| **FBX Export Settings** | `global_scale=1.0`, `apply_unit_scale=True`, `apply_scale_options='FBX_SCALE_ALL'`, `axis_forward='-Z'`, `axis_up='Y'`, `mesh_smooth_type='FACE'`, `use_tspace=True`, `bake_anim=False` |
+
+---
+
+## 3. Universal Horizontal Datum Lines & Modular Snap Grammar
+
+Every modular wall, pillar, archway, doorway, and atrium bay aligns to these shared vertical datum heights (Blender `Z` / Roblox `Y`):
+
+| Elevation (studs) | Structural Band | Cross-Asset Snap Alignment |
+| :--- | :--- | :--- |
+| **`0.00 – 1.40`** | Sloped Titanium Baseboard Plinth | Shared across `W01`, `W02`, `W03`, `W04`, `W05`, `W06`, `W07`, `W09`, `W10`, `W11` |
+| **`1.40 – 1.65`** | Brushed-Steel Kick Groove | Continuous reveal groove + brass pilaster collar lock at `1.32 – 1.72` |
+| **`1.65 – 5.58`** | Lower Armor Dado Zone | Ceramic armor bays / louver vents / observation sill substructure |
+| **`5.58 – 6.18`** | Mid-Belt Structural Rail | Aligns directly with **`W02_Parapet_HalfWall` top mantle (`6.0` studs)**, `W07` center brass ring, and `W04` pier collar |
+| **`6.18 – 13.60`** | Hero Architectural Zone | Hatches (`W01`), viewports (`W03`), power conduits (`W05`), climb ledges (`W09`), doorway/arch portals (`W10`/`W11`) |
+| **`13.60 – 14.30`** | Upper Recessed Cyan Light Cove | Continuous recessed `MAT_Emissive_StationCyan` strip light with divider ribs |
+| **`14.30 – 16.00`** | Crown Cornice Header | Aligns directly with **`W04` Mid-Deck Cross-Truss Transom (`14.75 – 17.25`)** and **`W08` Glowing Tether Collar (`14.60 – 17.40`)** |
+| **`16.00 – 32.00`** | Double-Height Atrium Zone | Soaring bays (`W04`), fluted upper shaft (`W08`), swept truss buttress (`W12`); unified crown cornice at **`32.00`** |
+| **`X = ±8.00`** | Flush Vertical Half-Pilasters | `0.88`-stud half-pilasters on both ends of every `16`-wide wall fuse cleanly into a `1.76`-stud structural rib when snapped edge-to-edge |
+
+---
+
+## 4. Shared PBR Material Library (Reusable Across Packs 1–7)
+
+All assets share these exact 8 named Blender materials. Do not rename or duplicate material datablocks across packs.
+
+| Blender Material Name | Hex Swatch | Metallic | Roughness | Extra PBR / Emission | Intended Usage |
+| :--- | :--- | :---: | :---: | :--- | :--- |
+| `MAT_Hull_CeramicWhite` | `#D6DCE2` | `0.15` | `0.38` | Clearcoat `0.14` (Roughness `0.26`) | Primary satin off-white composite armor panels, hatch doors, column shafts, swept fins |
+| `MAT_Frame_TitaniumDark` | `#2B323B` | `0.82` | `0.42` | — | Structural pilasters, baseboards, cornices, window frames, climb wall core, arch ribs |
+| `MAT_Trim_BrushedSteel` | `#6B7685` | `0.88` | `0.30` | — | Machined trim fascias, vertical power conduits, trusses, sill ledges, louvers, hex bolts |
+| `MAT_Accent_HazardBrass` | `#C98A32` | `0.70` | `0.35` | — | Parkour handhold edge trim, parapet rail inlays, tether lugs, collar rings, conduit insulators |
+| `MAT_Glass_Viewport` | `#0E1B26` | `0.08` | `0.08` | Alpha `0.65`, Transmission `0.22`, IOR `1.52`, Coat `0.85` | Armored space-grade viewport glazing & shattered glass shards |
+| `MAT_Emissive_StationCyan` | `#5CE1FF` | `0.00` | `0.20` | Emission `#5CE1FF`, Strength `4.5` | Recessed cove strip lighting, conduit plasma channels, archway vault lights, tether collars |
+| `MAT_Emissive_WarmStrip` | `#FFCC88` | `0.00` | `0.24` | Emission `#FFCC88`, Strength `3.0` | Hangar aviation beacons, keypad indicators, parapet marker lights, fault warning sparks |
+| `MAT_Damage_ExposedDark` | `#171A1F` | `0.75` | `0.62` | — | Scorched internal hull cavities, exposed structural I-beams, damaged column steel core |
+
+---
+
+## 5. Hard-Surface Craftsmanship & Poly Budget Standards
+
+- **Zero Primitive Boxes:** Every module must feature layered architectural depth—explicit geometric chamfer bevels (`0.02–0.05` studs), recessed armor panel reveals, protruding framing ribs, bolted flanges, recessed light coves, and finished rear faces.
+- **Poly Budget:** Target **`1,500 – 6,000` triangles** per modular asset (Pack 1 ranges from `2,200` to `5,952` triangles).
+- **Damaged Variants:** Always match the outer snap frame and pivot of the standard variant 1:1. Damage must read as purposeful engineered destruction—jagged polygonal hull tears, bent/peeled panels, exposed internal I-beams, hollow severed bent conduits, warped mullions, and anchored glass shards.
+
+---
+
+## 6. Pack 1 — Core Structural Architecture Manifest (12 Designs / 15 Models)
+
+- **Master Blender Library:** `pack1_architecture/pack1_architecture.blend`
+- **Individual Roblox-Ready FBX Exports:** `pack1_architecture/fbx/*.fbx`
+- **Catalog Contact Sheet:** `pack1_architecture/pack1_contact_sheet.png`
+- **Modular Alignment Beauty Check:** `pack1_architecture/pack1_beauty_alignment_check.png`
+
+| ID | Asset Name | Variant | FBX Filename | Nominal Size (W × H × D) | Verified Bounds (W × H × D) | Triangles | Materials | Design & Gameplay Notes |
+| :---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| **`W01`** | `Bulkhead_Solid` | Standard | `W01_Bulkhead_Solid_Standard.fbx` | `16 × 16 × 2` | `16.00 × 16.00 × 2.08` | `4,640` | 7 | Hero modular bulkhead with ceramic armor bays, bolted octagonal service hatch, brass latch, lower louver vent, mid & upper cyan light coves. |
+| **`W01`** | `Bulkhead_Solid` | Damaged | `W01_Bulkhead_Solid_Damaged.fbx` | `16 × 16 × 2` | `16.00 × 16.00 × 2.20` | `4,712` | 7 | 1:1 hot-swappable breach: torn center-right hull, crooked hanging hatch plate, exposed dark I-beams, 4 severed/bent steel & brass conduits, broken cyan cove with fault light. |
+| **`W02`** | `Parapet_HalfWall` | Standard | `W02_Parapet_HalfWall.fbx` | `16 × 6 × 1.5` | `16.00 × 6.02 × 1.57` | `2,200` | 6 | Mezzanine/rooftop cover & mantle wall aligning cleanly with `W01` mid-rail (`6.0` studs); heavy chamfered rail with brass inlays & steel top grip plates. |
+| **`W03`** | `Viewport_Window` | Standard | `W03_Viewport_Window_Standard.fbx` | `16 × 16 × 2` | `16.00 × 16.00 × 2.08` | `3,604` | 6 | Chamfered octagonal armored space viewport with twin mullions, lower safety rail, brushed-steel sill ledge, brass tie-downs, and ceramic cheek buttresses. |
+| **`W03`** | `Viewport_Window` | Damaged | `W03_Viewport_Window_Damaged.fbx` | `16 × 16 × 2` | `16.00 × 16.00 × 2.76` | `3,816` | 8 | Breached viewport with anchored jagged corner glass shards, snapped left mullion, buckled right mullion, bent safety bar, and cracked lower-right dado plate. |
+| **`W04`** | `Atrium_ObservationBay` | Standard | `W04_Atrium_ObservationBay.fbx` | `16 × 32 × 2.5` | `16.00 × 32.00 × 2.52` | `4,092` | 7 | Monumental double-height panoramic glass bay: soaring mullions, cantilevered observation sill, exposed K-truss mid-deck transom (`Z = 16`), overhead cyan light header. |
+| **`W05`** | `Conduit_AlcoveWall` | Standard | `W05_Conduit_AlcoveWall.fbx` | `16 × 16 × 2.5` | `16.00 × 16.00 × 2.58` | `5,888` | 7 | Deep industrial energy alcove housing 3 vertical brushed-steel power conduits, bolted clamps, brass insulator collars, and 2 glowing vertical cyan plasma channels. |
+| **`W06`** | `Corner_45Bulkhead` | Standard | `W06_Corner_45Bulkhead.fbx` | `16 × 16 × 2` | `16.00 × 16.00 × 2.17` | `2,744` | 5 | 45°-chamfered octagonal corner bulkhead with mitered ends, angled side armor wings, brass knuckle clasps, octagonal medallion, and continuous wrapped trim lines matching `W01`. |
+| **`W07`** | `Corner_TrimPillar` | Standard | `W07_Corner_TrimPillar.fbx` | `4 × 16 × 4` | `4.07 × 16.00 × 4.07` | `3,180` | 5 | Symmetrical 90° wall-joint cap pillar with ceramic cardinal cladding, 3 anodized brass collar rings, and recessed vertical cyan light strips on all 4 diagonal chamfers. |
+| **`W08`** | `Atrium_Column` | Standard | `W08_Atrium_Column_Standard.fbx` | `6 × 32 × 6` | `6.02 × 32.00 × 6.02` | `4,780` | 6 | Full-height octagonal atrium column for wall-jumping & Lightning Tether: flared base plinth, 8 vertical fluted ribs, glowing mid-height cyan/brass tether collar (`Z = 16`), flared ceiling capital. |
+| **`W08`** | `Atrium_Column` | Damaged | `W08_Atrium_Column_Damaged.fbx` | `6 × 32 × 6` | `6.02 × 32.00 × 6.02` | `5,952` | 7 | Battle-damaged column exposing inner dark steel core, ring bulkheads, diagonal cross-bracing, bent conduits, cracked cladding shards, and fractured mid-height tether collar. |
+| **`W09`** | `Parkour_ClimbWall` | Standard | `W09_Parkour_ClimbWall.fbx` | `16 × 16 × 2.5` | `16.00 × 16.00 × 2.58` | `4,600` | 7 | Purpose-built inFAMOUS climb wall: high-contrast dark titanium bulkhead with 3 protruding brushed-steel handhold ledges at `Z = 4, 8, 12` studs, hazard-brass edge trim, corbel brackets, and subtle warm guide lights. |
+| **`W10`** | `Grand_Archway` | Standard | `W10_Grand_Archway.fbx` | `16 × 16 × 3` | `16.00 × 16.00 × 3.09` | `2,804` | 5 | Wide chamfered octagonal open portal (`11.0` studs clear width × `12.5` studs clear height) with 3-rib thick vaulting, flush recessed overhead & 45°-shoulder cyan glow strips, and brass crown keystone. |
+| **`W11`** | `Doorway_Bulkhead` | Standard | `W11_Doorway_Bulkhead.fbx` | `16 × 16 × 2.5` | `16.00 × 16.00 × 2.69` | `4,068` | 7 | Blast-door ready bulkhead with exact centered `8.0 × 10.0` stud recessed door pocket/track, side cyan/warm security access panels, and cantilevered top drive lintel with brass lock pins. |
+| **`W12`** | `Exterior_HullButtress` | Standard | `W12_Exterior_HullButtress.fbx` | `12 × 32 × 6` | `12.00 × 32.00 × 6.16` | `4,156` | 6 | Sweeping tapered structural fin/buttress for hangar & atrium walls: splayed base, hourglass ceramic cheek fins, open pass-through X-bracing truss cutouts, vertical cyan spine strips, and 3 brass-caged warm hangar beacons. |
+
+---
+
+## 7. Visual Catalog & Alignment Verification
+
+### Pack 1 Catalog Contact Sheet (`2400 × 1800`)
+![Pack 1 Catalog Contact Sheet](pack1_architecture/pack1_contact_sheet.png)
+
+### Modular Trim & Height Alignment Beauty Check (`W01 Standard` + `W01 Damaged` + `W04` + `W08`)
+![Pack 1 Alignment Beauty Check](pack1_architecture/pack1_beauty_alignment_check.png)
