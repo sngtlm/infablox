@@ -1910,6 +1910,9 @@ local function handleLightningTether(player: Player, aimTarget: Vector3, now: nu
 
 	local result = workspace:Raycast(origin, dir * cfg.MaxRange, rayParams)
 	if not result then
+		result = workspace:Spherecast(origin, 1.0, dir * cfg.MaxRange, rayParams)
+	end
+	if not result then
 		return
 	end
 

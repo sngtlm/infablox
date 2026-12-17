@@ -47,6 +47,8 @@ local _ledgeWallNormal: Vector3 = Vector3.zAxis
 local _ledgeTopPos: Vector3 = Vector3.zero
 local _ledgeHangPos: Vector3 = Vector3.zero
 local _parkourCooldownUntil: number = 0
+local _minLedgeGrabY: number? = nil
+local _minLedgeGrabUntil: number = 0
 local _hasUsedWallJump = false
 local _lastWallJumpTime = -math.huge
 local _windowFocused = true
@@ -483,14 +485,67 @@ local function releaseLedge(cooldownSec: number)
 	end
 end
 
-local function startMantle(humanoid: Humanoid, root: BasePart)
+local function makeParkourRayParams(character: Model): RaycastParams
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { character }
+	rayParams.IgnoreWater = true
+	rayParams.RespectCanCollide = true
+	return rayParams
+end
+
+local function canMantleAt(character: Model, topPos: Vector3, wallNormal: Vector3): boolean
+	local rayParams = makeParkourRayParams(character)
+	-- Check forward clearance just above the ledge lip into the standing area
+	local forwardStart = topPos + wallNormal * 0.75 + Vector3.new(0, 1.8, 0)
+	local forwardHit = workspace:Raycast(forwardStart, -wallNormal * 2.35, rayParams)
+	if forwardHit then
+		return false
+	end
+	-- Check upward headroom above the landing spot
+	local standSpot = topPos - wallNormal * 1.4 + Vector3.new(0, 0.5, 0)
+	local headHit = workspace:Raycast(standSpot, Vector3.new(0, 4.6, 0), rayParams)
+	if headHit then
+		return false
+	end
+	return true
+end
+
+local function performLedgeHopUp(root: BasePart)
+	local cfg = CombatConfig.Parkour
+	local now = os.clock()
+	local prevTopY = _ledgeTopPos.Y
+	local wallNormal = _ledgeWallNormal
+
+	_isLedgeHanging = false
+	_parkourCooldownUntil = now + cfg.LedgeHopCooldown
+	_minLedgeGrabY = prevTopY + 1.4
+	_minLedgeGrabUntil = now + 0.65
+
+	local lp = Players.LocalPlayer
+	if lp then
+		lp:SetAttribute("IsLedgeHanging", false)
+	end
+
+	-- Clear the overhanging sill/lintel lip cleanly outward before launching straight up
+	local launchPos = root.Position + wallNormal * 0.72 + Vector3.new(0, 0.25, 0)
+	root.CFrame = CFrame.lookAt(launchPos, launchPos - wallNormal)
+	root.AssemblyLinearVelocity = Vector3.new(0, cfg.LedgeHopUpVelocity, 0) + (wallNormal * 1.0)
+end
+
+local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 	_isLedgeHanging = false
 	_isMantling = true
 	_mantleElapsed = 0
 	_mantleStartPos = root.Position
-	_mantleEndPos = _ledgeTopPos
-		+ (-_ledgeWallNormal * 1.4)
-		+ Vector3.new(0, humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25, 0)
+
+	-- Probe actual landing surface inward so rooftop parapets land cleanly onto RoofDeck or parapet top
+	local rayParams = makeParkourRayParams(character)
+	local inwardSpot = _ledgeTopPos - _ledgeWallNormal * 1.65
+	local floorHit = workspace:Raycast(inwardSpot + Vector3.new(0, 2.0, 0), Vector3.new(0, -5.5, 0), rayParams)
+	local landY = if floorHit and floorHit.Normal.Y >= 0.7 then floorHit.Position.Y else _ledgeTopPos.Y
+
+	_mantleEndPos = Vector3.new(inwardSpot.X, landY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25, inwardSpot.Z)
 
 	local lp = Players.LocalPlayer
 	if lp then
@@ -499,19 +554,25 @@ local function startMantle(humanoid: Humanoid, root: BasePart)
 	end
 end
 
-local function detectLedgeAt(character: Model, origin: Vector3, lookDir: Vector3): (Vector3?, Vector3?, Vector3?)
+local function detectLedgeAt(
+	character: Model,
+	origin: Vector3,
+	lookDir: Vector3,
+	minTopY: number?,
+	maxTopY: number?
+): (Vector3?, Vector3?, Vector3?)
 	local cfg = CombatConfig.Parkour
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.FilterDescendantsInstances = { character }
-	rayParams.IgnoreWater = true
-	rayParams.RespectCanCollide = true
+	local rayParams = makeParkourRayParams(character)
 
-	local wallHit = workspace:Raycast(origin + Vector3.new(0, 1.8, 0), lookDir * cfg.WallDetectDistance, rayParams)
+	-- Multi-height forward wall detection so thin belts/sills and main walls are caught reliably
+	local wallHit = workspace:Raycast(origin + Vector3.new(0, 2.1, 0), lookDir * cfg.WallDetectDistance, rayParams)
+	if not wallHit then
+		wallHit = workspace:Raycast(origin + Vector3.new(0, 1.0, 0), lookDir * cfg.WallDetectDistance, rayParams)
+	end
 	if not wallHit then
 		wallHit = workspace:Raycast(origin, lookDir * cfg.WallDetectDistance, rayParams)
 	end
-	if not wallHit or math.abs(wallHit.Normal.Y) >= 0.4 then
+	if not wallHit or math.abs(wallHit.Normal.Y) >= 0.45 then
 		return nil, nil, nil
 	end
 
@@ -521,19 +582,48 @@ local function detectLedgeAt(character: Model, origin: Vector3, lookDir: Vector3
 	end
 	flatNormal = flatNormal.Unit
 
-	local topProbeStart = wallHit.Position + (-flatNormal * 1.1) + Vector3.new(0, cfg.LedgeClearanceHeight, 0)
-	local topHit = workspace:Raycast(topProbeStart, Vector3.new(0, -(cfg.LedgeClearanceHeight + 1.5), 0), rayParams)
-	if not topHit or topHit.Normal.Y < 0.75 then
+	local probeMinY = if minTopY then minTopY else (origin.Y + cfg.MinLedgeHeight)
+	local probeMaxY = if maxTopY then maxTopY else (origin.Y + cfg.MaxLedgeHeight)
+	local probeStartY = probeMaxY + 0.75
+	local probeDist = math.max(2.0, probeStartY - probeMinY + 0.75)
+
+	-- Probe outer-to-inner along the wall normal so protruding sills, belts, balconies, and parapets all register
+	local depthOffsets = { 0.95, 0.45, -0.35, -1.05 }
+	local bestTopHit: RaycastResult? = nil
+	local bestScore = -math.huge
+
+	for _, offset in depthOffsets do
+		local probeXZ = wallHit.Position + flatNormal * offset
+		local topProbeStart = Vector3.new(probeXZ.X, probeStartY, probeXZ.Z)
+		local topHit = workspace:Raycast(topProbeStart, Vector3.new(0, -probeDist, 0), rayParams)
+		if topHit and topHit.Normal.Y >= 0.72 then
+			local hitY = topHit.Position.Y
+			if hitY >= probeMinY and hitY <= probeMaxY then
+				-- Verify the ledge isn't buried inside an overhanging solid right above the lip
+				local gapCheck = workspace:Raycast(topHit.Position + Vector3.new(0, 0.15, 0), Vector3.new(0, 0.45, 0), rayParams)
+				if not gapCheck then
+					local isTagged = CollectionService:HasTag(topHit.Instance, "ClimbLedge")
+					local score = (if isTagged then 10 else 0) + (hitY - probeMinY) * 0.25
+					if score > bestScore then
+						bestScore = score
+						bestTopHit = topHit
+					end
+				end
+			end
+		end
+	end
+
+	if not bestTopHit then
 		return nil, nil, nil
 	end
 
-	local dy = topHit.Position.Y - origin.Y
-	if dy < cfg.MinLedgeHeight or dy > cfg.MaxLedgeHeight then
-		return nil, nil, nil
-	end
+	-- Find the outermost front face right at the thin 0.3-stud ledge lip (never underneath it)
+	local frontRayOrigin = Vector3.new(bestTopHit.Position.X, bestTopHit.Position.Y - 0.14, bestTopHit.Position.Z) + flatNormal * 2.8
+	local frontHit = workspace:Raycast(frontRayOrigin, -flatNormal * 4.2, rayParams)
+	local facePos = if frontHit then frontHit.Position else wallHit.Position
+	local hangPos = Vector3.new(facePos.X, bestTopHit.Position.Y - 1.35, facePos.Z) + flatNormal * 1.45
 
-	local hangPos = Vector3.new(wallHit.Position.X, topHit.Position.Y - 1.35, wallHit.Position.Z) + flatNormal * 1.25
-	return flatNormal, topHit.Position, hangPos
+	return flatNormal, bestTopHit.Position, hangPos
 end
 
 local function stopTether(applyReleaseBoost: boolean)
@@ -588,6 +678,9 @@ local function trySendLightningTether()
 	rayParams.RespectCanCollide = true
 
 	local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * cfg.MaxRange, rayParams)
+	if not hit then
+		hit = workspace:Spherecast(unitRay.Origin, 0.85, unitRay.Direction * cfg.MaxRange, rayParams)
+	end
 	if not hit then
 		return
 	end
@@ -669,6 +762,8 @@ local function resetMovement()
 	_hasUsedWallJump = false
 	_lastWallJumpTime = -math.huge
 	_parkourCooldownUntil = 0
+	_minLedgeGrabY = nil
+	_minLedgeGrabUntil = 0
 	_isMantling, _isLedgeHanging, _isThunderDropping = false, false, false
 	_thrusterElapsed, _thrusterExhausted = 0, false
 	stopThrusters(false)
@@ -707,6 +802,7 @@ local function tryWallJump()
 	local cfg = CombatConfig.Parkour
 	local now = os.clock()
 	if _hasUsedWallJump or now - _lastWallJumpTime < cfg.WallJumpCooldown
+		or (_minLedgeGrabY ~= nil and now <= _minLedgeGrabUntil)
 		or _isTethering or _isGrinding or _isLedgeHanging or _isMantling or _isThunderDropping then
 		return
 	end
@@ -807,8 +903,10 @@ local function onTraversalHeartbeat(dt: number)
 			return
 		end
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-			startMantle(humanoid, root)
-			return
+			if canMantleAt(character, _ledgeTopPos, _ledgeWallNormal) then
+				startMantle(character, humanoid, root)
+				return
+			end
 		end
 
 		local shimmyInput = 0
@@ -821,9 +919,35 @@ local function onTraversalHeartbeat(dt: number)
 		if shimmyInput ~= 0 then
 			local rightVec = (-_ledgeWallNormal):Cross(Vector3.yAxis)
 			if rightVec.Magnitude > 1e-3 then
-				local stepOffset = rightVec.Unit * (shimmyInput * parkourCfg.ShimmySpeed * dt)
-				local probeOrigin = _ledgeHangPos + stepOffset
-				local n, topP, hangP = detectLedgeAt(character, probeOrigin, -_ledgeWallNormal)
+				local sideDir = rightVec.Unit * shimmyInput
+				local stepDist = parkourCfg.ShimmySpeed * dt
+				local shimmyMinY = _ledgeTopPos.Y - 1.2
+				local shimmyMaxY = _ledgeTopPos.Y + 1.2
+				local probeOrigin = _ledgeHangPos + sideDir * stepDist
+				local n, topP, hangP = detectLedgeAt(character, probeOrigin, -_ledgeWallNormal, shimmyMinY, shimmyMaxY)
+
+				-- Bridge small gaps between adjacent window sills seamlessly
+				if not n then
+					local bridgeProbe = _ledgeHangPos + sideDir * (stepDist + 1.5)
+					local bn, bTopP, bHangP = detectLedgeAt(character, bridgeProbe, -_ledgeWallNormal, shimmyMinY, shimmyMaxY)
+					if bn and bTopP and bHangP then
+						n = bn
+						topP = bTopP
+						hangP = _ledgeHangPos:Lerp(bHangP, math.clamp(stepDist / 1.5, 0.25, 1))
+					end
+				end
+
+				-- Corner-wrap smoothly when shimmying past the end of a wall
+				if not n then
+					local wrapOrigin = _ledgeHangPos + sideDir * 1.4 - _ledgeWallNormal * 1.1
+					local wn, wTopP, wHangP = detectLedgeAt(character, wrapOrigin, -sideDir, shimmyMinY, shimmyMaxY)
+					if wn and wTopP and wHangP then
+						n = wn
+						topP = wTopP
+						hangP = wHangP
+					end
+				end
+
 				if n and topP and hangP then
 					_ledgeWallNormal = n
 					_ledgeTopPos = topP
@@ -963,12 +1087,25 @@ local function onTraversalHeartbeat(dt: number)
 	end
 
 	if os.clock() >= _parkourCooldownUntil then
+		local now = os.clock()
+		local minYFilter = if _minLedgeGrabY and now <= _minLedgeGrabUntil then _minLedgeGrabY else nil
+		if _minLedgeGrabY and now > _minLedgeGrabUntil then
+			_minLedgeGrabY = nil
+		end
+		-- Once the upward wall-hop clears the previous ledge lip, gently pull back toward the facade
+		if minYFilter and root.Position.Y > (minYFilter - 0.5) then
+			local curVel = root.AssemblyLinearVelocity
+			local towardWall = -_ledgeWallNormal
+			local inwardVel = towardWall * 4.0
+			root.AssemblyLinearVelocity = Vector3.new(inwardVel.X, curVel.Y, inwardVel.Z)
+		end
 		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 		if flatLook.Magnitude > 1e-3 then
-			local n, topP, hangP = detectLedgeAt(character, root.Position, flatLook.Unit)
+			local n, topP, hangP = detectLedgeAt(character, root.Position, flatLook.Unit, minYFilter, nil)
 			if n and topP and hangP then
 				stopThrusters(true)
 				_hasUsedWallJump = false
+				_minLedgeGrabY = nil
 				_isLedgeHanging = true
 				_ledgeWallNormal = n
 				_ledgeTopPos = topP
@@ -1133,8 +1270,12 @@ function CombatInputController.Start(
 					local char = if lp then lp.Character else nil
 					local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 					local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
-					if hum and root and root:IsA("BasePart") then
-						startMantle(hum, root)
+					if char and hum and root and root:IsA("BasePart") then
+						if canMantleAt(char, _ledgeTopPos, _ledgeWallNormal) then
+							startMantle(char, hum, root)
+						else
+							performLedgeHopUp(root)
+						end
 					end
 					return
 				end
