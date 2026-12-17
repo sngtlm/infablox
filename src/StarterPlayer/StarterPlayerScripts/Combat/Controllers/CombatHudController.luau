@@ -540,6 +540,68 @@ local function buildReticleAndPrompt(gui: ScreenGui)
 	_drainPromptLabel = promptLabel
 end
 
+local CONTROLS_OVERLAY_LINES: { string } = table.freeze({
+	"LMB — Amp Melee (3-hit combo on ground) / Thunder Drop (airborne, not aiming)",
+	"RMB — Aim",
+	"RMB + LMB / Q — Lightning Bolt (also throws held object during Kinetic Pulse)",
+	"Hold E — Drain Power",
+	"F — Electric Blast (Shockwave)",
+	"G — Shock Grenade",
+	"C — Kinetic Pulse (Grab / Throw)",
+	"V — Lightning Tether",
+	"X — Ionic Vortex",
+	"Z — Radar Pulse",
+	"Hold Space (mid-air) — Static Thrusters",
+	"Space (on rail / ledge / wall) — Rail Jump-Off / Mantle / Wall-Hop",
+	"K — Toggle Karma (Good / Evil)",
+})
+
+local function buildControlsOverlay(gui: ScreenGui)
+	local container = Instance.new("Frame")
+	container.Name = "ControlsOverlay"
+	container.AnchorPoint = Vector2.new(0, 1)
+	container.Position = UDim2.new(0, 22, 1, -22)
+	container.Size = UDim2.fromOffset(0, 0)
+	container.AutomaticSize = Enum.AutomaticSize.XY
+	container.BackgroundTransparency = 1
+	container.BorderSizePixel = 0
+	container.Active = false
+	container.Interactable = false
+	container.ZIndex = 3
+	container.Parent = gui
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 2)
+	layout.Parent = container
+
+	for index, lineText in CONTROLS_OVERLAY_LINES do
+		local label = Instance.new("TextLabel")
+		label.Name = "ControlLine_" .. tostring(index)
+		label.LayoutOrder = index
+		label.Size = UDim2.fromOffset(0, 0)
+		label.AutomaticSize = Enum.AutomaticSize.XY
+		label.BackgroundTransparency = 1
+		label.BorderSizePixel = 0
+		label.Active = false
+		label.Interactable = false
+		label.ZIndex = 3
+		label.Font = Enum.Font.GothamMedium
+		label.Text = lineText
+		label.TextSize = 12
+		label.TextColor3 = Color3.fromRGB(245, 250, 255)
+		label.TextTransparency = 0.12
+		label.TextStrokeColor3 = Color3.fromRGB(6, 10, 16)
+		label.TextStrokeTransparency = 0.35
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextWrapped = false
+		label.Parent = container
+	end
+end
+
 local function buildHud(playerGui: PlayerGui)
 	local existing = playerGui:FindFirstChild("CombatHud")
 	if existing then
@@ -564,6 +626,7 @@ local function buildHud(playerGui: PlayerGui)
 	buildTopLeftKarmaAndBattery(gui)
 	buildMiniRadar(gui)
 	buildReticleAndPrompt(gui)
+	buildControlsOverlay(gui)
 end
 
 local function refreshBatteryAndVignette(now: number)
