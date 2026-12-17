@@ -52,6 +52,13 @@ local CombatConfig: CombatConfigType = {
 	ComboResetCooldown = 0.45,
 	MaxComboStep = #AmpMeleeSteps,
 
+	AmpEquip = table.freeze({
+		Cooldown = 0.45,
+		EquipDuration = 0.42,
+		EquipSwapDelay = 0.16,
+		UnequipDuration = 0.40,
+		UnequipSwapDelay = 0.20,
+	}),
 	AmpMelee = AmpMeleeSteps,
 	AmpCombo = AmpMeleeSteps,
 
@@ -198,9 +205,9 @@ local CombatConfig: CombatConfigType = {
 
 	Parkour = table.freeze({
 		WallJumpDetectDistance = 3.6,
-		WallJumpUpVelocity = 52,
-		WallJumpPushVelocity = 26,
-		WallJumpAlongVelocity = 8,
+		WallJumpUpVelocity = 74,
+		WallJumpPushVelocity = 30,
+		WallJumpAlongVelocity = 12,
 		WallJumpCooldown = 0.25,
 		WallJumpMaxNormalY = 0.45,
 		WallJumpRayCount = 8,
@@ -607,6 +614,8 @@ local CombatConfig: CombatConfigType = {
 
 	Animations = table.freeze({
 		AmpDraw = "",
+		AmpEquip = "",
+		AmpUnequip = "",
 		AmpSwing1 = "",
 		AmpSwing2 = "",
 		AmpSwing3 = "",
@@ -631,6 +640,7 @@ local CombatConfig: CombatConfigType = {
 		RadarPulse = true,
 		LightningTether = true,
 		ToggleKarma = true,
+		ToggleAmpEquip = true,
 	}),
 }
 

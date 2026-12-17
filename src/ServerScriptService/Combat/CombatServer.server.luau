@@ -16,8 +16,23 @@ local vfxBroadcastRemote = remotesFolder:WaitForChild("CombatVfxBroadcast") :: R
 AvatarOverrideService.Start()
 CombatService.Start(actionRemote, vfxBroadcastRemote, stateSyncRemote)
 
+local _characterConnections: { [Player]: { RBXScriptConnection } } = {}
+local _spawnConnections: { [Player]: RBXScriptConnection } = {}
+
+local function disconnectCharacter(player: Player)
+	for _, connection in _characterConnections[player] or {} do
+		connection:Disconnect()
+	end
+	_characterConnections[player] = nil
+end
+
 local function bindCharacterHealth(player: Player, character: Model)
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	disconnectCharacter(player)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if not humanoid or not humanoid:IsA("Humanoid") or player.Character ~= character or not player.Parent then
+		return
+	end
+	PlayerCombatState.SetAmpEquipped(player, false)
 	AmpPropService.AttachToCharacter(player, character)
 	AmpPropService.SetKarmaAlignment(player, PlayerCombatState.GetKarmaAlignment(player))
 	local state = PlayerCombatState.GetState(player)
@@ -29,7 +44,7 @@ local function bindCharacterHealth(player: Player, character: Model)
 	end
 
 	local lastHealth = humanoid.Health
-	humanoid.HealthChanged:Connect(function(newHealth: number)
+	local health = humanoid.HealthChanged:Connect(function(newHealth: number)
 		if newHealth < lastHealth then
 			CombatService.InterruptDrain(player)
 			PlayerCombatState.SetHealth(player, newHealth)
@@ -37,15 +52,18 @@ local function bindCharacterHealth(player: Player, character: Model)
 		lastHealth = newHealth
 	end)
 
-	humanoid.Died:Connect(function()
+	local died = humanoid.Died:Connect(function()
+		AmpPropService.Sheathe(player)
+		PlayerCombatState.SetAmpEquipped(player, false)
 		CombatService.InterruptDrain(player)
 	end)
+	_characterConnections[player] = { health, died }
 end
 
 local function onPlayerAdded(player: Player)
 	PlayerCombatState.InitPlayer(player)
 
-	player.CharacterAdded:Connect(function(character: Model)
+	_spawnConnections[player] = player.CharacterAdded:Connect(function(character: Model)
 		bindCharacterHealth(player, character)
 	end)
 
@@ -53,6 +71,12 @@ local function onPlayerAdded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	disconnectCharacter(player)
+	local spawnConnection = _spawnConnections[player]
+	if spawnConnection then
+		spawnConnection:Disconnect()
+		_spawnConnections[player] = nil
+	end
 	AvatarOverrideService.CleanupPlayer(player)
 	AmpPropService.CleanupPlayer(player)
 	CombatService.CleanupPlayer(player)

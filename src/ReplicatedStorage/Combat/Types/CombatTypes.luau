@@ -40,9 +40,12 @@ export type CombatActionId =
 	| "RadarPulse"
 	| "LightningTether"
 	| "ToggleKarma"
+	| "ToggleAmpEquip"
 
 export type VfxEventId =
 	CombatActionId
+	| "AmpEquip"
+	| "AmpUnequip"
 	| "LightningBoltImpact"
 	| "ShockGrenadeThrow"
 	| "ShockGrenadeBounce"
@@ -55,6 +58,7 @@ export type VfxEventId =
 	| "ElectricExplosion"
 
 export type CombatStateSnapshot = {
+	AmpEquipped: boolean,
 	Energy: number,
 	MaxEnergy: number,
 	Health: number,
@@ -393,13 +397,24 @@ export type AudioConfig = {
 }
 
 export type AnimationsConfig = {
+	AmpEquip: string,
+	AmpUnequip: string,
 	AmpDraw: string,
 	AmpSwing1: string,
 	AmpSwing2: string,
 	AmpSwing3: string,
 }
 
+export type AmpEquipConfig = {
+	Cooldown: number,
+	EquipDuration: number,
+	EquipSwapDelay: number,
+	UnequipDuration: number,
+	UnequipSwapDelay: number,
+}
+
 export type CombatConfigType = {
+	AmpEquip: AmpEquipConfig,
 	DefaultMaxEnergy: number,
 	DefaultMaxHealth: number,
 	ComboWindowSeconds: number,

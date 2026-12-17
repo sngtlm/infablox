@@ -22,7 +22,7 @@ type AmpRecord = {
 	HandPart: BasePart,
 	IsR15: boolean,
 	IsAssetModel: boolean,
-	HolsterAt: number,
+	Generation: number,
 	TrailDisableAt: number,
 }
 
@@ -285,6 +285,9 @@ local function setHolstered(record: AmpRecord)
 	end
 	record.Weld.Part0 = record.HolsterPart
 	record.Weld.C0 = if record.IsAssetModel then HOLSTER_C0_ASSET else HOLSTER_C0_PROC
+	for _, part in record.NeonParts do
+		part.Material = Enum.Material.Metal
+	end
 	record.TipLight.Enabled = false
 	record.EnergyTrail.Enabled = false
 	for _, beam in record.ArcBeams do
@@ -309,6 +312,9 @@ local function setActive(record: AmpRecord)
 		record.Weld.C0 = if record.IsR15 then HAND_C0_R15_ASSET else HAND_C0_R6_ASSET
 	else
 		record.Weld.C0 = if record.IsR15 then HAND_C0_R15_PROC else HAND_C0_R6_PROC
+	end
+	for _, part in record.NeonParts do
+		part.Material = Enum.Material.Neon
 	end
 	record.TipLight.Enabled = true
 	record.TipLight.Brightness = 3.2
@@ -399,7 +405,7 @@ function AmpPropService.AttachToCharacter(player: Player, character: Model)
 		HandPart = handPart,
 		IsR15 = isR15,
 		IsAssetModel = isAssetModel,
-		HolsterAt = 0,
+		Generation = 0,
 		TrailDisableAt = 0,
 	}
 
@@ -407,35 +413,57 @@ function AmpPropService.AttachToCharacter(player: Player, character: Model)
 	setHolstered(record)
 end
 
-function AmpPropService.EquipForSwing(player: Player)
+local function scheduleSwap(player: Player, equipped: boolean, swapDelay: number): boolean
 	local record = _playerAmps[player]
-	if not record or not record.Model.Parent then
-		return
+	local character = player.Character
+	if not record or not character or record.Model.Parent ~= character then
+		return false
 	end
-
-	local activeDuration = 2.2
-	local holsterAt = os.clock() + activeDuration
-	record.HolsterAt = holsterAt
-	setActive(record)
-
-	task.delay(activeDuration, function()
-		local current = _playerAmps[player]
-		if not current or current ~= record or not current.Model.Parent then
+	record.Generation += 1
+	local generation = record.Generation
+	task.delay(swapDelay, function()
+		if _playerAmps[player] ~= record or generation ~= record.Generation
+			or player.Character ~= character or record.Model.Parent ~= character then
 			return
 		end
-		if os.clock() >= (current.HolsterAt - 1e-3) then
-			setHolstered(current)
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			if equipped then
+				setActive(record)
+			else
+				setHolstered(record)
+			end
 		end
 	end)
+	return true
+end
+
+function AmpPropService.EquipPersistent(player: Player, swapDelay: number): boolean
+	return scheduleSwap(player, true, swapDelay)
+end
+
+function AmpPropService.UnequipPersistent(player: Player, swapDelay: number): boolean
+	return scheduleSwap(player, false, swapDelay)
+end
+
+function AmpPropService.IsInHand(player: Player): boolean
+	local record = _playerAmps[player]
+	return record ~= nil and record.Model.Parent == player.Character and record.Weld.Part0 == record.HandPart
+end
+
+function AmpPropService.EquipForSwing(player: Player)
+	local record = _playerAmps[player]
+	if record and AmpPropService.IsInHand(player) then
+		setActive(record)
+	end
 end
 
 function AmpPropService.Sheathe(player: Player)
 	local record = _playerAmps[player]
-	if not record or not record.Model.Parent then
-		return
+	if record then
+		record.Generation += 1
+		setHolstered(record)
 	end
-	record.HolsterAt = 0
-	setHolstered(record)
 end
 
 function AmpPropService.SetKarmaAlignment(player: Player, alignment: KarmaAlignment)

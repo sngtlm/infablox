@@ -525,7 +525,7 @@ local function buildReticleAndPrompt(gui: ScreenGui)
 	local promptLabel = Instance.new("TextLabel")
 	promptLabel.Name = "DrainPrompt"
 	promptLabel.AnchorPoint = Vector2.new(0.5, 1)
-	promptLabel.Position = UDim2.new(0.5, 0, 1, -48)
+	promptLabel.Position = UDim2.new(0.5, 0, 1, -98)
 	promptLabel.Size = UDim2.fromOffset(260, 28)
 	promptLabel.BackgroundTransparency = 1
 	promptLabel.Font = Enum.Font.GothamBold
@@ -540,7 +540,69 @@ local function buildReticleAndPrompt(gui: ScreenGui)
 	_drainPromptLabel = promptLabel
 end
 
+local _refreshAmp: ((CombatStateSnapshot?) -> ())? = nil
+
+local function buildAmpSlot(gui: ScreenGui)
+	local slot = Instance.new("Frame")
+	slot.Name = "AmpSlot"
+	slot.AnchorPoint = Vector2.new(0.5, 1)
+	slot.Position = UDim2.new(0.5, 0, 1, -22)
+	slot.Size = UDim2.fromOffset(64, 64)
+	slot.BackgroundTransparency = 0.1
+	slot.BorderSizePixel = 0
+	slot.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 11)
+	corner.Parent = slot
+	local outline = Instance.new("UIStroke")
+	outline.Parent = slot
+
+	local key = Instance.new("TextLabel")
+	key.Name = "Key"
+	key.Position = UDim2.fromOffset(5, 5)
+	key.Size = UDim2.fromOffset(17, 17)
+	key.Font = Enum.Font.GothamBold
+	key.TextSize = 12
+	key.Text = "1"
+	key.TextColor3 = Color3.fromRGB(235, 243, 255)
+	key.BackgroundColor3 = Color3.fromRGB(49, 59, 75)
+	key.Parent = slot
+	local badge = Instance.new("UICorner")
+	badge.CornerRadius = UDim.new(0, 4)
+	badge.Parent = key
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Weapon"
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.new(1, 0, 0, 24)
+	label.Position = UDim2.fromOffset(0, 22)
+	label.Font = Enum.Font.GothamBlack
+	label.TextSize = 17
+	label.Text = "AMP"
+	label.Parent = slot
+	local bar = Instance.new("Frame")
+	bar.Name = "Active"
+	bar.Position = UDim2.fromOffset(18, 51)
+	bar.Size = UDim2.fromOffset(28, 3)
+	bar.BorderSizePixel = 0
+	bar.Parent = slot
+	local function refresh(snapshot: CombatStateSnapshot?)
+		local active = snapshot ~= nil and snapshot.AmpEquipped
+		local palette = CombatConfig.Karma.Palettes[if snapshot then snapshot.KarmaAlignment else "Good"]
+		local slate = Color3.fromRGB(12, 16, 24)
+		slot.BackgroundColor3 = if active then slate:Lerp(palette.Primary, 0.24) else slate
+		outline.Color = if active then palette.Primary else Color3.fromRGB(83, 96, 115)
+		outline.Thickness = if active then 2.5 else 1.5
+		label.TextColor3 = if active then palette.Core else Color3.fromRGB(163, 176, 194)
+		bar.BackgroundColor3 = palette.Primary
+		bar.Visible = active
+	end
+	_refreshAmp = refresh
+	refresh(_latestSnapshot)
+end
+
 local CONTROLS_OVERLAY_LINES: { string } = table.freeze({
+	"1 — Equip / Unequip Amp",
 	"LMB — Amp Melee (3-hit combo on ground) / Thunder Drop (airborne, not aiming)",
 	"RMB — Aim",
 	"RMB + LMB / Q — Lightning Bolt (also throws held object during Kinetic Pulse)",
@@ -628,6 +690,7 @@ local function buildHud(playerGui: PlayerGui)
 	buildMiniRadar(gui)
 	buildReticleAndPrompt(gui)
 	buildControlsOverlay(gui)
+	buildAmpSlot(gui)
 end
 
 local function refreshBatteryAndVignette(now: number)
@@ -914,6 +977,9 @@ function CombatHudController.Start(stateSyncRemote: RemoteEvent)
 		_connections,
 		stateSyncRemote.OnClientEvent:Connect(function(snapshot: CombatStateSnapshot)
 			_latestSnapshot = snapshot
+			if _refreshAmp then
+				_refreshAmp(snapshot)
+			end
 			refreshBatteryAndVignette(os.clock())
 		end)
 	)
@@ -961,6 +1027,8 @@ function CombatHudController.Stop()
 		_screenGui:Destroy()
 	end
 	_screenGui = nil
+	_refreshAmp = nil
+	_latestSnapshot = nil
 end
 
 return CombatHudController

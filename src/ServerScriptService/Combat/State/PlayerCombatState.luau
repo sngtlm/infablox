@@ -11,6 +11,7 @@ export type CombatStateSnapshot = CombatTypes.CombatStateSnapshot
 export type KarmaAlignment = CombatTypes.KarmaAlignment
 
 export type PlayerCombatRecord = {
+	AmpEquipped: boolean,
 	Energy: number,
 	MaxEnergy: number,
 	Health: number,
@@ -47,6 +48,7 @@ end
 
 function PlayerCombatState.InitPlayer(player: Player): PlayerCombatRecord
 	local record: PlayerCombatRecord = {
+		AmpEquipped = false,
 		Energy = CombatConfig.DefaultMaxEnergy,
 		MaxEnergy = CombatConfig.DefaultMaxEnergy,
 		Health = CombatConfig.DefaultMaxHealth,
@@ -129,6 +131,7 @@ function PlayerCombatState.GetSnapshot(player: Player): CombatStateSnapshot?
 	end
 
 	return {
+		AmpEquipped = record.AmpEquipped,
 		Energy = record.Energy,
 		MaxEnergy = record.MaxEnergy,
 		Health = record.Health,
@@ -150,6 +153,19 @@ function PlayerCombatState.SyncToClient(player: Player)
 	local snapshot = PlayerCombatState.GetSnapshot(player)
 	if snapshot then
 		remote:FireClient(player, snapshot)
+	end
+end
+
+function PlayerCombatState.IsAmpEquipped(player: Player): boolean
+	local record = _states[player]
+	return record ~= nil and record.AmpEquipped
+end
+
+function PlayerCombatState.SetAmpEquipped(player: Player, equipped: boolean)
+	local record = _states[player]
+	if record then
+		record.AmpEquipped = equipped
+		PlayerCombatState.SyncToClient(player)
 	end
 end
 

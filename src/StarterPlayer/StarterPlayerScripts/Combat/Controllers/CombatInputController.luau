@@ -28,6 +28,7 @@ local _lastRadarPulseTime: number = 0
 local _lastTetherTime: number = 0
 local _lastThunderDropTime: number = 0
 local _lastKarmaToggleTime: number = 0
+local _lastEquipRequestTime = -math.huge
 local _lastMeleeRequestTime: number = 0
 local _lastMeleeCooldown: number = 0
 local _isThrustering: boolean = false
@@ -140,7 +141,7 @@ local function trySendAmpMelee()
 	end
 
 	local snapshot = CombatVfxController.GetLatestSnapshot()
-	if not snapshot or snapshot.ActionState ~= "Idle" then
+	if not snapshot or not snapshot.AmpEquipped or snapshot.ActionState ~= "Idle" then
 		return
 	end
 
@@ -1078,6 +1079,12 @@ function CombatInputController.Start(
 					end
 					trySendAmpMelee()
 					return
+				end
+			elseif input.KeyCode == Enum.KeyCode.One then
+				local now = os.clock()
+				if now - _lastEquipRequestTime >= CombatConfig.AmpEquip.Cooldown then
+					_lastEquipRequestTime = now
+					sendActionRequest("ToggleAmpEquip", false)
 				end
 			elseif input.KeyCode == Enum.KeyCode.Q then
 				trySendLightningBolt()

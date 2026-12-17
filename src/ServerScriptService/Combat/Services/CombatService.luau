@@ -2068,7 +2068,26 @@ local function onActionRequest(player: Player, rawPayload: unknown)
 		return
 	end
 
-	if actionId == "AmpMelee" then
+	if actionId == "ToggleAmpEquip" then
+		local cfg = CombatConfig.AmpEquip
+		local equipped = not PlayerCombatState.IsAmpEquipped(player)
+		local duration = if equipped then cfg.EquipDuration else cfg.UnequipDuration
+		local accepted = if equipped then AmpPropService.EquipPersistent(player, cfg.EquipSwapDelay)
+			else AmpPropService.UnequipPersistent(player, cfg.UnequipSwapDelay)
+		if not accepted then
+			return
+		end
+		PlayerCombatState.SetCooldown(player, actionId, cfg.Cooldown, now)
+		PlayerCombatState.SetAmpEquipped(player, equipped)
+		broadcastVfx({
+			CasterUserId = player.UserId,
+			ActionId = if equipped then "AmpEquip" else "AmpUnequip",
+			Duration = duration,
+		})
+	elseif actionId == "AmpMelee" then
+		if not PlayerCombatState.IsAmpEquipped(player) or not AmpPropService.IsInHand(player) then
+			return
+		end
 		local aimDirection = sanitizeDirection(payloadTable.AimDirection)
 		handleAmpMelee(player, aimDirection, now)
 	elseif actionId == "LightningBolt" then

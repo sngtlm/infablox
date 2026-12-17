@@ -62,13 +62,14 @@ local function registerCustomAnimations()
 	local animsRoot = ReplicatedStorage.Combat:FindFirstChild("Animations")
 	local ampFolder = if animsRoot then animsRoot:FindFirstChild("Amp") else nil
 
-	local keys = { "AmpDraw", "AmpSwing1", "AmpSwing2", "AmpSwing3" }
+	local keys = { "AmpEquip", "AmpUnequip", "AmpDraw", "AmpSwing1", "AmpSwing2", "AmpSwing3" }
 	for _, key in keys do
 		local configuredId = (animConfig :: any)[key]
 		if type(configuredId) == "string" and configuredId ~= "" then
 			_resolvedAnimIds[key] = configuredId
-		elseif ampFolder then
-			local seq = ampFolder:FindFirstChild(key)
+		else
+			local folder = if key == "AmpEquip" or key == "AmpUnequip" then animsRoot else ampFolder
+			local seq = if folder then folder:FindFirstChild(key) else nil
 			if seq and seq:IsA("KeyframeSequence") then
 				local ok, assetId = pcall(function()
 					return KeyframeSequenceProvider:RegisterKeyframeSequence(seq)
@@ -81,7 +82,7 @@ local function registerCustomAnimations()
 	end
 end
 
-local function playCustomAnimation(casterUserId: number, animKey: string): boolean
+local function playCustomAnimation(casterUserId: number, animKey: string, duration: number?): boolean
 	local animId = _resolvedAnimIds[animKey]
 	if not animId or animId == "" then
 		return false
@@ -98,12 +99,23 @@ local function playCustomAnimation(casterUserId: number, animKey: string): boole
 	local ok, track = pcall(function()
 		return animator:LoadAnimation(anim)
 	end)
-	anim:Destroy()
 	if ok and track then
+		anim.Name = animKey
+		if duration then
+			track.Looped = false
+			track.Ended:Once(function()
+				track:Destroy()
+				anim:Destroy()
+			end)
+		else
+			anim:Destroy()
+		end
 		track.Priority = Enum.AnimationPriority.Action
-		track:Play(0.06)
+		local speed = if duration and duration > 0 and track.Length > 0 then track.Length / duration else 1
+		track:Play(0.06, 1, speed)
 		return true
 	end
+	anim:Destroy()
 	return false
 end
 
@@ -714,6 +726,10 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		return
 	end
 
+	if payload.ActionId == "AmpEquip" or payload.ActionId == "AmpUnequip" then
+		playCustomAnimation(payload.CasterUserId, payload.ActionId, payload.Duration)
+		return
+	end
 	local state = getOrCreateState(payload.CasterUserId)
 	local now = os.clock()
 
@@ -771,7 +787,7 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		state.ActionStart = now
 		state.ActionDuration = MELEE_DURATIONS[step] or 0.28
 		local animKey = "AmpSwing" .. tostring(step)
-		state.UsingCustomAnim = playCustomAnimation(payload.CasterUserId, animKey)
+		state.UsingCustomAnim = playCustomAnimation(payload.CasterUserId, animKey, nil)
 	elseif payload.ActionId == "DrainStart" then
 		state.Action = "Drain"
 		state.ActionStart = now
