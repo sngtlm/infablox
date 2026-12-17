@@ -2404,25 +2404,37 @@ function CombatVfxController.Start(stateSyncRemote: RemoteEvent, vfxBroadcastRem
 	table.insert(_connections, vfxBroadcastRemote.OnClientEvent:Connect(onVfxBroadcast))
 	table.insert(
 		_connections,
-		RunService.RenderStepped:Connect(function(dt: number)
+		RunService.RenderStepped:Connect(function()
 			local now = os.clock()
 			for _, inst in CollectionService:GetTagged(CombatConfig.BlastShard.Tag) do
 				if inst:IsA("BasePart") and inst:IsDescendantOf(workspace) then
-					local baseY = _shardBaseY[inst]
-					if not baseY then
-						baseY = inst.Position.Y
-						_shardBaseY[inst] = baseY
-						if not inst:FindFirstChildOfClass("PointLight") then
-							local light = Instance.new("PointLight")
-							light.Color = Color3.fromRGB(95, 235, 255)
-							light.Brightness = 3
-							light.Range = 14
-							light.Parent = inst
-						end
+					local light = inst:FindFirstChildOfClass("PointLight")
+					if not light then
+						local newLight = Instance.new("PointLight")
+						newLight.Color = Color3.fromRGB(95, 235, 255)
+						newLight.Brightness = 3
+						newLight.Range = 14
+						newLight.Parent = inst
+						light = newLight
 					end
-					local bobY = baseY + math.sin(now * 2.6 + inst.Position.X) * 0.45
-					local rot = inst.CFrame - inst.CFrame.Position
-					inst.CFrame = CFrame.new(inst.Position.X, bobY, inst.Position.Z) * rot * CFrame.Angles(0, math.rad(45 * dt), 0)
+					if light then
+						light.Brightness = 2.6 + math.sin(now * 3.2 + inst.Position.X) * 1.1
+					end
+					if not inst:FindFirstChild("ShardMicroSparks") then
+						local sparks = Instance.new("ParticleEmitter")
+						sparks.Name = "ShardMicroSparks"
+						sparks.Color = ColorSequence.new(Color3.fromRGB(230, 252, 255), Color3.fromRGB(65, 200, 255))
+						sparks.LightEmission = 1
+						sparks.Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.14),
+							NumberSequenceKeypoint.new(1, 0),
+						})
+						sparks.Lifetime = NumberRange.new(0.25, 0.5)
+						sparks.Speed = NumberRange.new(1.5, 4.0)
+						sparks.SpreadAngle = Vector2.new(180, 180)
+						sparks.Rate = 5
+						sparks.Parent = inst
+					end
 				end
 			end
 		end)
