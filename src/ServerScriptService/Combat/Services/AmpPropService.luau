@@ -1,5 +1,6 @@
 --!strict
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CombatConfig = require(ReplicatedStorage.Combat.Config.CombatConfig)
@@ -14,10 +15,13 @@ type AmpRecord = {
 	TipLight: PointLight,
 	EnergyTrail: Trail,
 	NeonParts: { BasePart },
+	ArcBeams: { Beam },
+	TipSparks: { ParticleEmitter },
 	KarmaAlignment: KarmaAlignment,
 	HolsterPart: BasePart,
 	HandPart: BasePart,
 	IsR15: boolean,
+	IsAssetModel: boolean,
 	HolsterAt: number,
 	TrailDisableAt: number,
 }
@@ -31,9 +35,15 @@ local COLOR_METAL_PRONG = Color3.fromRGB(72, 80, 92)
 local COLOR_GRIP = Color3.fromRGB(24, 26, 32)
 local COLOR_NEON_CYAN = Color3.fromRGB(70, 220, 255)
 
-local HOLSTER_C0 = CFrame.new(0, 0.25, 0.68) * CFrame.Angles(0, 0, math.rad(32))
-local HAND_C0_R15 = CFrame.new(0, -0.15, -0.40) * CFrame.Angles(math.rad(-80), 0, 0)
-local HAND_C0_R6 = CFrame.new(0, -1.00, -0.45) * CFrame.Angles(math.rad(-80), 0, 0)
+-- Procedural fallback offsets (+Y prong axis)
+local HOLSTER_C0_PROC = CFrame.new(0, 0.25, 0.68) * CFrame.Angles(0, 0, math.rad(32))
+local HAND_C0_R15_PROC = CFrame.new(0, -0.15, -0.40) * CFrame.Angles(math.rad(-80), 0, 0)
+local HAND_C0_R6_PROC = CFrame.new(0, -1.00, -0.45) * CFrame.Angles(math.rad(-80), 0, 0)
+
+-- Imported AmpModel offsets (-Z prong axis)
+local HOLSTER_C0_ASSET = CFrame.new(0, 0.25, 0.68) * CFrame.Angles(math.rad(90), 0, math.rad(32))
+local HAND_C0_R15_ASSET = CFrame.new(0, -0.15, -0.25) * CFrame.Angles(math.rad(12), 0, 0)
+local HAND_C0_R6_ASSET = CFrame.new(0, -1.00, -0.25) * CFrame.Angles(math.rad(12), 0, 0)
 
 local function makePropPart(
 	name: string,
@@ -69,91 +79,177 @@ local function weldToHandle(handle: BasePart, part: BasePart)
 	weld.Parent = part
 end
 
-local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
+local function createArcBeam(name: string, att0: Attachment, att1: Attachment, parent: Instance): Beam
+	local beam = Instance.new("Beam")
+	beam.Name = name
+	beam.Attachment0 = att0
+	beam.Attachment1 = att1
+	beam.Color = ColorSequence.new(Color3.fromRGB(235, 252, 255), COLOR_NEON_CYAN)
+	beam.LightEmission = 1
+	beam.LightInfluence = 0
+	beam.FaceCamera = true
+	beam.Segments = 8
+	beam.Width0 = 0.08
+	beam.Width1 = 0.08
+	beam.CurveSize0 = 0.14
+	beam.CurveSize1 = -0.14
+	beam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(0.5, 0.05),
+		NumberSequenceKeypoint.new(1, 0.15),
+	})
+	beam.Parent = parent
+	return beam
+end
+
+local function createTipSparks(name: string, parent: Attachment): ParticleEmitter
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Name = name
+	sparks.Color = ColorSequence.new(Color3.fromRGB(235, 252, 255), COLOR_NEON_CYAN)
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.10),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	sparks.Lifetime = NumberRange.new(0.10, 0.22)
+	sparks.Speed = NumberRange.new(1.2, 3.2)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Rate = 6
+	sparks.Parent = parent
+	return sparks
+end
+
+local function createEnergyTrail(trailTop: Attachment, trailBottom: Attachment, parent: Instance): Trail
+	local energyTrail = Instance.new("Trail")
+	energyTrail.Name = "AmpEnergyTrail"
+	energyTrail.Attachment0 = trailTop
+	energyTrail.Attachment1 = trailBottom
+	energyTrail.Enabled = false
+	energyTrail.Lifetime = 0.16
+	energyTrail.LightEmission = 1
+	energyTrail.LightInfluence = 0
+	energyTrail.FaceCamera = true
+	energyTrail.MinLength = 0.08
+	energyTrail.Color = ColorSequence.new(Color3.fromRGB(235, 250, 255), COLOR_NEON_CYAN)
+	energyTrail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0.55, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	energyTrail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	energyTrail.Parent = parent
+	return energyTrail
+end
+
+local function buildFromAsset(template: Model): (Model?, BasePart?, PointLight?, Trail?, { BasePart }?, { Beam }?, { ParticleEmitter }?)
+	local model = template:Clone()
+	model.Name = "AmpProp"
+
+	local handle = model.PrimaryPart or model:FindFirstChild("Handle", true)
+	if not handle or not handle:IsA("BasePart") then
+		model:Destroy()
+		return nil
+	end
+	model.PrimaryPart = handle
+
+	local neonParts: { BasePart } = {}
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.Massless = true
+			if desc ~= handle then
+				local hasWeld = false
+				for _, child in desc:GetChildren() do
+					if child:IsA("WeldConstraint") and (child.Part0 == handle or child.Part1 == handle) then
+						hasWeld = true
+						break
+					end
+				end
+				if not hasWeld then
+					weldToHandle(handle, desc)
+				end
+			end
+			if CollectionService:HasTag(desc, "AmpKarmaGlow") or desc.Name == "CenterEmitterCore" or string.sub(desc.Name, 1, 9) == "CoilGlow_" then
+				desc.Material = Enum.Material.Neon
+				desc.CastShadow = false
+				table.insert(neonParts, desc)
+			end
+		end
+	end
+
+	local prongLeftAtt = model:FindFirstChild("ProngTipLeft", true)
+	local prongRightAtt = model:FindFirstChild("ProngTipRight", true)
+	local centerAtt = model:FindFirstChild("CenterEmitterAtt", true)
+	local trailTop = model:FindFirstChild("TrailTop", true)
+	local trailBottom = model:FindFirstChild("TrailBottom", true)
+
+	if not (trailTop and trailTop:IsA("Attachment")) then
+		local a = Instance.new("Attachment")
+		a.Name = "TrailTop"
+		a.Position = Vector3.new(-0.47, 0, -3.42)
+		a.Parent = handle
+		trailTop = a
+	end
+	if not (trailBottom and trailBottom:IsA("Attachment")) then
+		local a = Instance.new("Attachment")
+		a.Name = "TrailBottom"
+		a.Position = Vector3.new(0.47, 0, -3.42)
+		a.Parent = handle
+		trailBottom = a
+	end
+
+	local lightParent: Instance = if centerAtt and centerAtt:IsA("Attachment") then centerAtt else handle
+	local tipLight = Instance.new("PointLight")
+	tipLight.Name = "AmpTipLight"
+	tipLight.Color = COLOR_NEON_CYAN
+	tipLight.Brightness = 1.6
+	tipLight.Range = 9
+	tipLight.Parent = lightParent
+
+	local arcBeams: { Beam } = {}
+	local tipSparks: { ParticleEmitter } = {}
+	if prongLeftAtt and prongLeftAtt:IsA("Attachment") and prongRightAtt and prongRightAtt:IsA("Attachment") then
+		table.insert(arcBeams, createArcBeam("AmpArc_LeftToRight", prongLeftAtt, prongRightAtt, handle))
+		table.insert(tipSparks, createTipSparks("AmpSparks_Left", prongLeftAtt))
+		table.insert(tipSparks, createTipSparks("AmpSparks_Right", prongRightAtt))
+		if centerAtt and centerAtt:IsA("Attachment") then
+			table.insert(arcBeams, createArcBeam("AmpArc_CenterToLeft", centerAtt, prongLeftAtt, handle))
+			table.insert(arcBeams, createArcBeam("AmpArc_CenterToRight", centerAtt, prongRightAtt, handle))
+			table.insert(tipSparks, createTipSparks("AmpSparks_Center", centerAtt))
+		end
+	end
+
+	local energyTrail = createEnergyTrail(trailTop :: Attachment, trailBottom :: Attachment, handle)
+	return model, handle, tipLight, energyTrail, neonParts, arcBeams, tipSparks
+end
+
+local function buildProceduralAmpModel(): (Model, BasePart, PointLight, Trail, { BasePart }, { Beam }, { ParticleEmitter })
 	local model = Instance.new("Model")
 	model.Name = "AmpProp"
 
 	local origin = CFrame.new(0, 0, 0)
-
-	local handle = makePropPart(
-		"Handle",
-		Vector3.new(0.24, 3.0, 0.24),
-		origin,
-		COLOR_METAL_DARK,
-		Enum.Material.Metal,
-		model
-	)
-
-	local grip = makePropPart(
-		"Grip",
-		Vector3.new(0.30, 0.95, 0.30),
-		origin * CFrame.new(0, -0.95, 0),
-		COLOR_GRIP,
-		Enum.Material.Fabric,
-		model
-	)
+	local handle = makePropPart("Handle", Vector3.new(0.24, 3.0, 0.24), origin, COLOR_METAL_DARK, Enum.Material.Metal, model)
+	local grip = makePropPart("Grip", Vector3.new(0.30, 0.95, 0.30), origin * CFrame.new(0, -0.95, 0), COLOR_GRIP, Enum.Material.Fabric, model)
 	weldToHandle(handle, grip)
-
-	local collar = makePropPart(
-		"Collar",
-		Vector3.new(0.32, 0.26, 0.88),
-		origin * CFrame.new(0, 1.45, 0),
-		COLOR_METAL_DARK,
-		Enum.Material.Metal,
-		model
-	)
+	local collar = makePropPart("Collar", Vector3.new(0.32, 0.26, 0.88), origin * CFrame.new(0, 1.45, 0), COLOR_METAL_DARK, Enum.Material.Metal, model)
 	weldToHandle(handle, collar)
-
-	local leftProng = makePropPart(
-		"LeftProng",
-		Vector3.new(0.16, 1.25, 0.16),
-		origin * CFrame.new(0, 2.10, -0.44) * CFrame.Angles(math.rad(8), 0, 0),
-		COLOR_METAL_PRONG,
-		Enum.Material.Metal,
-		model
-	)
+	local leftProng = makePropPart("LeftProng", Vector3.new(0.16, 1.25, 0.16), origin * CFrame.new(0, 2.10, -0.44) * CFrame.Angles(math.rad(8), 0, 0), COLOR_METAL_PRONG, Enum.Material.Metal, model)
 	weldToHandle(handle, leftProng)
-
-	local rightProng = makePropPart(
-		"RightProng",
-		Vector3.new(0.16, 1.25, 0.16),
-		origin * CFrame.new(0, 2.10, 0.44) * CFrame.Angles(math.rad(-8), 0, 0),
-		COLOR_METAL_PRONG,
-		Enum.Material.Metal,
-		model
-	)
+	local rightProng = makePropPart("RightProng", Vector3.new(0.16, 1.25, 0.16), origin * CFrame.new(0, 2.10, 0.44) * CFrame.Angles(math.rad(-8), 0, 0), COLOR_METAL_PRONG, Enum.Material.Metal, model)
 	weldToHandle(handle, rightProng)
-
-	local leftCoil = makePropPart(
-		"LeftCoil",
-		Vector3.new(0.22, 0.42, 0.22),
-		origin * CFrame.new(0, 2.25, -0.47) * CFrame.Angles(math.rad(8), 0, 0),
-		COLOR_NEON_CYAN,
-		Enum.Material.Neon,
-		model
-	)
+	local leftCoil = makePropPart("LeftCoil", Vector3.new(0.22, 0.42, 0.22), origin * CFrame.new(0, 2.25, -0.47) * CFrame.Angles(math.rad(8), 0, 0), COLOR_NEON_CYAN, Enum.Material.Neon, model)
 	leftCoil.CastShadow = false
 	weldToHandle(handle, leftCoil)
-
-	local rightCoil = makePropPart(
-		"RightCoil",
-		Vector3.new(0.22, 0.42, 0.22),
-		origin * CFrame.new(0, 2.25, 0.47) * CFrame.Angles(math.rad(-8), 0, 0),
-		COLOR_NEON_CYAN,
-		Enum.Material.Neon,
-		model
-	)
+	local rightCoil = makePropPart("RightCoil", Vector3.new(0.22, 0.42, 0.22), origin * CFrame.new(0, 2.25, 0.47) * CFrame.Angles(math.rad(-8), 0, 0), COLOR_NEON_CYAN, Enum.Material.Neon, model)
 	rightCoil.CastShadow = false
 	weldToHandle(handle, rightCoil)
-
-	local tipCore = makePropPart(
-		"TipCore",
-		Vector3.new(0.10, 0.10, 0.84),
-		origin * CFrame.new(0, 2.48, 0),
-		COLOR_NEON_CYAN,
-		Enum.Material.Neon,
-		model
-	)
+	local tipCore = makePropPart("TipCore", Vector3.new(0.10, 0.10, 0.84), origin * CFrame.new(0, 2.48, 0), COLOR_NEON_CYAN, Enum.Material.Neon, model)
 	tipCore.Transparency = 0.25
 	tipCore.CastShadow = false
 	weldToHandle(handle, tipCore)
@@ -175,30 +271,9 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 	trailBottom.Position = Vector3.new(0, 1.45, 0)
 	trailBottom.Parent = handle
 
-	local energyTrail = Instance.new("Trail")
-	energyTrail.Name = "AmpEnergyTrail"
-	energyTrail.Attachment0 = trailTop
-	energyTrail.Attachment1 = trailBottom
-	energyTrail.Enabled = false
-	energyTrail.Lifetime = 0.16
-	energyTrail.LightEmission = 1
-	energyTrail.LightInfluence = 0
-	energyTrail.FaceCamera = true
-	energyTrail.MinLength = 0.08
-	energyTrail.Color = ColorSequence.new(Color3.fromRGB(235, 250, 255), COLOR_NEON_CYAN)
-	energyTrail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.05),
-		NumberSequenceKeypoint.new(0.55, 0.35),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	energyTrail.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.9),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	energyTrail.Parent = handle
-
+	local energyTrail = createEnergyTrail(trailTop, trailBottom, handle)
 	model.PrimaryPart = handle
-	return model, handle, tipLight, energyTrail, { leftCoil, rightCoil, tipCore }
+	return model, handle, tipLight, energyTrail, { leftCoil, rightCoil, tipCore }, {}, {}
 end
 
 local function setHolstered(record: AmpRecord)
@@ -206,7 +281,7 @@ local function setHolstered(record: AmpRecord)
 		return
 	end
 	record.Weld.Part0 = record.HolsterPart
-	record.Weld.C0 = HOLSTER_C0
+	record.Weld.C0 = if record.IsAssetModel then HOLSTER_C0_ASSET else HOLSTER_C0_PROC
 	record.TipLight.Brightness = 1.6
 	record.EnergyTrail.Enabled = false
 	record.Model:SetAttribute("AmpState", "Holstered")
@@ -217,7 +292,11 @@ local function setActive(record: AmpRecord)
 		return
 	end
 	record.Weld.Part0 = record.HandPart
-	record.Weld.C0 = if record.IsR15 then HAND_C0_R15 else HAND_C0_R6
+	if record.IsAssetModel then
+		record.Weld.C0 = if record.IsR15 then HAND_C0_R15_ASSET else HAND_C0_R6_ASSET
+	else
+		record.Weld.C0 = if record.IsR15 then HAND_C0_R15_PROC else HAND_C0_R6_PROC
+	end
 	record.TipLight.Brightness = 3.2
 	record.Model:SetAttribute("AmpState", "Active")
 end
@@ -243,14 +322,43 @@ function AmpPropService.AttachToCharacter(player: Player, character: Model)
 		existing:Destroy()
 	end
 
-	local model, handle, tipLight, energyTrail, neonParts = buildAmpModel()
+	local assets = ReplicatedStorage.Combat:FindFirstChild("Assets")
+	local template = if assets then assets:FindFirstChild("AmpModel") else nil
+
+	local model: Model
+	local handle: BasePart
+	local tipLight: PointLight
+	local energyTrail: Trail
+	local neonParts: { BasePart }
+	local arcBeams: { Beam }
+	local tipSparks: { ParticleEmitter }
+	local isAssetModel = false
+
+	if template and template:IsA("Model") then
+		local builtModel, builtHandle, builtLight, builtTrail, builtNeons, builtBeams, builtSparks = buildFromAsset(template)
+		if builtModel and builtHandle and builtLight and builtTrail and builtNeons and builtBeams and builtSparks then
+			model = builtModel
+			handle = builtHandle
+			tipLight = builtLight
+			energyTrail = builtTrail
+			neonParts = builtNeons
+			arcBeams = builtBeams
+			tipSparks = builtSparks
+			isAssetModel = true
+		else
+			model, handle, tipLight, energyTrail, neonParts, arcBeams, tipSparks = buildProceduralAmpModel()
+		end
+	else
+		model, handle, tipLight, energyTrail, neonParts, arcBeams, tipSparks = buildProceduralAmpModel()
+	end
+
 	model.Parent = character
 
 	local attachWeld = Instance.new("Motor6D")
 	attachWeld.Name = "AmpAttachWeld"
 	attachWeld.Part0 = holsterPart
 	attachWeld.Part1 = handle
-	attachWeld.C0 = HOLSTER_C0
+	attachWeld.C0 = if isAssetModel then HOLSTER_C0_ASSET else HOLSTER_C0_PROC
 	attachWeld.Parent = handle
 
 	local record: AmpRecord = {
@@ -260,10 +368,13 @@ function AmpPropService.AttachToCharacter(player: Player, character: Model)
 		TipLight = tipLight,
 		EnergyTrail = energyTrail,
 		NeonParts = neonParts,
+		ArcBeams = arcBeams,
+		TipSparks = tipSparks,
 		KarmaAlignment = "Good",
 		HolsterPart = holsterPart,
 		HandPart = handPart,
 		IsR15 = isR15,
+		IsAssetModel = isAssetModel,
 		HolsterAt = 0,
 		TrailDisableAt = 0,
 	}
@@ -304,6 +415,16 @@ function AmpPropService.SetKarmaAlignment(player: Player, alignment: KarmaAlignm
 	for _, part in record.NeonParts do
 		if part.Parent then
 			part.Color = palette.Primary
+		end
+	end
+	for _, beam in record.ArcBeams do
+		if beam.Parent then
+			beam.Color = ColorSequence.new(palette.Core, palette.Primary)
+		end
+	end
+	for _, sparks in record.TipSparks do
+		if sparks.Parent then
+			sparks.Color = ColorSequence.new(palette.Core, palette.Primary)
 		end
 	end
 	if record.TipLight.Parent then
