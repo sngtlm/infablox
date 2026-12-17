@@ -6,7 +6,6 @@ local CombatTypes = require(ReplicatedStorage.Combat.Types.CombatTypes)
 export type CombatConfigType = CombatTypes.CombatConfigType
 
 local AmpMeleeSteps: { CombatTypes.AmpHitConfig } = table.freeze({
-	-- Step 1: Quick opener swing
 	table.freeze({
 		Damage = 12,
 		Cooldown = 0.26,
@@ -19,7 +18,6 @@ local AmpMeleeSteps: { CombatTypes.AmpHitConfig } = table.freeze({
 		KnockbackSpeed = 16,
 		KnockbackDuration = 0.10,
 	}),
-	-- Step 2: Follow-up cross swing
 	table.freeze({
 		Damage = 16,
 		Cooldown = 0.28,
@@ -32,7 +30,6 @@ local AmpMeleeSteps: { CombatTypes.AmpHitConfig } = table.freeze({
 		KnockbackSpeed = 20,
 		KnockbackDuration = 0.10,
 	}),
-	-- Step 3: Charged Amp finisher
 	table.freeze({
 		Damage = 28,
 		Cooldown = 0.45,
@@ -248,7 +245,7 @@ local CombatConfig: CombatConfigType = {
 
 	Audio = table.freeze({
 		LightningCast = table.freeze({
-			SoundId = "rbxassetid://122898241692939", -- Dry, ultra-snappy electric spark snap
+			SoundId = "rbxassetid://122898241692939",
 			Volume = 0.90,
 			BasePitch = 1.12,
 			PitchJitter = 0.08,
@@ -260,7 +257,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 5.5, MidGain = 2.5, HighGain = -0.5 }),
 		}),
 		LightningImpact = table.freeze({
-			SoundId = "rbxassetid://9114237705", -- ProSoundEffects: Electric Arcing 6 (heavy arc impact)
+			SoundId = "rbxassetid://9114237705",
 			Volume = 0.90,
 			BasePitch = 1.04,
 			PitchJitter = 0.08,
@@ -269,7 +266,7 @@ local CombatConfig: CombatConfigType = {
 			MaxDuration = 0.34,
 			Eq = table.freeze({ LowGain = 6.5, MidGain = 2.5, HighGain = -1.0 }),
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9119992532", -- ProSoundEffects: Tesla Coil 3 (spark crackle)
+				SoundId = "rbxassetid://9119992532",
 				Volume = 0.26,
 				BasePitch = 1.22,
 				PitchJitter = 0.10,
@@ -278,7 +275,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		AmpSwing1 = table.freeze({
-			SoundId = "rbxassetid://9120972321", -- ProSoundEffects: Quick Swing Whoosh
+			SoundId = "rbxassetid://9120972321",
 			Volume = 0.68,
 			BasePitch = 1.08,
 			PitchJitter = 0.08,
@@ -286,7 +283,7 @@ local CombatConfig: CombatConfigType = {
 			Looped = false,
 			MaxDuration = 0.30,
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9119992532", -- ProSoundEffects: Tesla Coil 3 (Amp arc crackle)
+				SoundId = "rbxassetid://9119992532",
 				Volume = 0.25,
 				BasePitch = 1.14,
 				PitchJitter = 0.08,
@@ -320,7 +317,7 @@ local CombatConfig: CombatConfigType = {
 			Looped = false,
 			MaxDuration = 0.38,
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9114236191", -- ProSoundEffects: Electric Arcing 2 (deeper finisher discharge)
+				SoundId = "rbxassetid://9114236191",
 				Volume = 0.45,
 				BasePitch = 0.84,
 				PitchJitter = 0.06,
@@ -329,7 +326,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		AmpHit = table.freeze({
-			SoundId = "rbxassetid://9114237693", -- ProSoundEffects: Electric Arcing 5 (contact discharge)
+			SoundId = "rbxassetid://9114237693",
 			Volume = 0.88,
 			BasePitch = 0.96,
 			PitchJitter = 0.08,
@@ -347,7 +344,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		DrainLoop = table.freeze({
-			SoundId = "rbxassetid://9114246115", -- ProSoundEffects: Electric Hum 15 (rising-pitch surge base)
+			SoundId = "rbxassetid://9114246115",
 			Volume = 0.58,
 			BasePitch = 0.75,
 			PitchJitter = 0.0,
@@ -355,7 +352,7 @@ local CombatConfig: CombatConfigType = {
 			Looped = true,
 			Eq = table.freeze({ LowGain = 5.0, MidGain = 2.0, HighGain = -1.5 }),
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9119993024", -- ProSoundEffects: Tesla Coil 2 (controlled crackling arc)
+				SoundId = "rbxassetid://9119993024",
 				Volume = 0.30,
 				BasePitch = 0.92,
 				PitchJitter = 0.0,
@@ -363,7 +360,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		ElectricExplosion = table.freeze({
-			SoundId = "rbxassetid://133005872302726", -- Thunder Clap boom
+			SoundId = "rbxassetid://133005872302726",
 			Volume = 1.0,
 			BasePitch = 0.92,
 			PitchJitter = 0.05,
@@ -371,7 +368,7 @@ local CombatConfig: CombatConfigType = {
 			Looped = false,
 			Eq = table.freeze({ LowGain = 7.0, MidGain = 2.0, HighGain = -0.5 }),
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9114237487", -- ProSoundEffects: Electric Arcing 4 (wide discharge)
+				SoundId = "rbxassetid://9114237487",
 				Volume = 0.50,
 				BasePitch = 0.88,
 				PitchJitter = 0.06,
@@ -380,7 +377,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		Shockwave = table.freeze({
-			SoundId = "rbxassetid://133005872302726", -- Punchy concussive thunder blast
+			SoundId = "rbxassetid://133005872302726",
 			Volume = 0.95,
 			BasePitch = 1.24,
 			PitchJitter = 0.06,
@@ -391,7 +388,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 6.5, MidGain = 3.0, HighGain = -1.0 }),
 		}),
 		ThrustersLoop = table.freeze({
-			SoundId = "rbxassetid://9114246115", -- Clean continuous electric hum/jet loop
+			SoundId = "rbxassetid://9114246115",
 			Volume = 0.48,
 			BasePitch = 1.18,
 			PitchJitter = 0.0,
@@ -400,7 +397,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 4.0, MidGain = 2.5, HighGain = -1.5 }),
 		}),
 		ThunderDropImpact = table.freeze({
-			SoundId = "rbxassetid://133005872302726", -- Heavy thunderclap slam boom
+			SoundId = "rbxassetid://133005872302726",
 			Volume = 1.0,
 			BasePitch = 0.84,
 			PitchJitter = 0.05,
@@ -410,7 +407,7 @@ local CombatConfig: CombatConfigType = {
 			ReplacePrevious = true,
 			Eq = table.freeze({ LowGain = 7.5, MidGain = 2.5, HighGain = -0.5 }),
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9114237487", -- Wide electric discharge crack
+				SoundId = "rbxassetid://9114237487",
 				Volume = 0.50,
 				BasePitch = 0.90,
 				PitchJitter = 0.06,
@@ -419,7 +416,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		GrenadeThrow = table.freeze({
-			SoundId = "rbxassetid://9120972321", -- Crisp lob whoosh
+			SoundId = "rbxassetid://9120972321",
 			Volume = 0.72,
 			BasePitch = 1.18,
 			PitchJitter = 0.08,
@@ -428,7 +425,7 @@ local CombatConfig: CombatConfigType = {
 			MaxDuration = 0.25,
 		}),
 		GrenadeBeep = table.freeze({
-			SoundId = "rbxassetid://122898241692939", -- Short high-voltage charge chirp
+			SoundId = "rbxassetid://122898241692939",
 			Volume = 0.55,
 			BasePitch = 1.65,
 			PitchJitter = 0.06,
@@ -438,7 +435,7 @@ local CombatConfig: CombatConfigType = {
 			MaxDuration = 0.10,
 		}),
 		GrenadeDetonate = table.freeze({
-			SoundId = "rbxassetid://133005872302726", -- Punchy electric blast
+			SoundId = "rbxassetid://133005872302726",
 			Volume = 0.98,
 			BasePitch = 1.05,
 			PitchJitter = 0.05,
@@ -448,7 +445,7 @@ local CombatConfig: CombatConfigType = {
 			ReplacePrevious = true,
 			Eq = table.freeze({ LowGain = 7.0, MidGain = 2.5, HighGain = -0.5 }),
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9114237487", -- Electric discharge crack
+				SoundId = "rbxassetid://9114237487",
 				Volume = 0.45,
 				BasePitch = 0.96,
 				PitchJitter = 0.06,
@@ -457,7 +454,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		GrindLoop = table.freeze({
-			SoundId = "rbxassetid://9114246115", -- Continuous electric rail grind hum
+			SoundId = "rbxassetid://9114246115",
 			Volume = 0.50,
 			BasePitch = 1.38,
 			PitchJitter = 0.0,
@@ -465,7 +462,7 @@ local CombatConfig: CombatConfigType = {
 			Looped = true,
 			Eq = table.freeze({ LowGain = 3.5, MidGain = 3.0, HighGain = -1.0 }),
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9119993024", -- Subtle rail spark crackle
+				SoundId = "rbxassetid://9119993024",
 				Volume = 0.22,
 				BasePitch = 1.25,
 				PitchJitter = 0.0,
@@ -473,7 +470,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		IonicVortexCast = table.freeze({
-			SoundId = "rbxassetid://133005872302726", -- Heavy thunderclap storm release
+			SoundId = "rbxassetid://133005872302726",
 			Volume = 1.0,
 			BasePitch = 0.78,
 			PitchJitter = 0.04,
@@ -484,7 +481,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 7.5, MidGain = 2.5, HighGain = -0.5 }),
 		}),
 		IonicVortexLoop = table.freeze({
-			SoundId = "rbxassetid://9114246115", -- Roaring electric tornado hum
+			SoundId = "rbxassetid://9114246115",
 			Volume = 0.68,
 			BasePitch = 0.72,
 			PitchJitter = 0.0,
@@ -492,7 +489,7 @@ local CombatConfig: CombatConfigType = {
 			Looped = true,
 			Eq = table.freeze({ LowGain = 6.0, MidGain = 2.0, HighGain = -1.5 }),
 			SecondaryLayer = table.freeze({
-				SoundId = "rbxassetid://9119993024", -- Storm lightning crackle
+				SoundId = "rbxassetid://9119993024",
 				Volume = 0.35,
 				BasePitch = 0.85,
 				PitchJitter = 0.0,
@@ -500,7 +497,7 @@ local CombatConfig: CombatConfigType = {
 			}),
 		}),
 		KineticGrabLoop = table.freeze({
-			SoundId = "rbxassetid://9114246115", -- Clean continuous magnetic/electric hum
+			SoundId = "rbxassetid://9114246115",
 			Volume = 0.45,
 			BasePitch = 0.92,
 			PitchJitter = 0.0,
@@ -509,7 +506,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 4.5, MidGain = 2.0, HighGain = -2.0 }),
 		}),
 		KineticThrow = table.freeze({
-			SoundId = "rbxassetid://133005872302726", -- Punchy concussive release snap
+			SoundId = "rbxassetid://133005872302726",
 			Volume = 0.88,
 			BasePitch = 1.42,
 			PitchJitter = 0.06,
@@ -520,7 +517,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 6.0, MidGain = 3.0, HighGain = -1.0 }),
 		}),
 		ShardCollect = table.freeze({
-			SoundId = "rbxassetid://122898241692939", -- Bright crystalline electric chime
+			SoundId = "rbxassetid://122898241692939",
 			Volume = 0.85,
 			BasePitch = 1.85,
 			PitchJitter = 0.05,
@@ -531,7 +528,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 1.0, MidGain = 3.5, HighGain = 4.0 }),
 		}),
 		RadarPulse = table.freeze({
-			SoundId = "rbxassetid://9114246115", -- Deep sonar/electric wave ping
+			SoundId = "rbxassetid://9114246115",
 			Volume = 0.85,
 			BasePitch = 0.62,
 			PitchJitter = 0.02,
@@ -542,7 +539,7 @@ local CombatConfig: CombatConfigType = {
 			Eq = table.freeze({ LowGain = 5.5, MidGain = 3.0, HighGain = -1.5 }),
 		}),
 		TetherFire = table.freeze({
-			SoundId = "rbxassetid://122898241692939", -- Snappy high-voltage whip/zip
+			SoundId = "rbxassetid://122898241692939",
 			Volume = 0.90,
 			BasePitch = 1.32,
 			PitchJitter = 0.06,

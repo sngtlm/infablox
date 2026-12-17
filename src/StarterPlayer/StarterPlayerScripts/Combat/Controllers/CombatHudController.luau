@@ -270,7 +270,6 @@ local function buildTopLeftKarmaAndBattery(gui: ScreenGui)
 		local segCorner = Instance.new("UICorner")
 		segCorner.CornerRadius = UDim.new(0.5, 0)
 		segCorner.Parent = seg
-
 		if deg < 0 then
 			table.insert(_karmaUpperSegs, seg)
 		else
@@ -278,7 +277,7 @@ local function buildTopLeftKarmaAndBattery(gui: ScreenGui)
 		end
 	end
 
-	-- 2. Organic Right-Moving Battery Core Chain (8 varied non-overlapping nodes)
+	-- 2. Curved Battery Core Arc (8 glowing nodes curving gently downward to the right)
 	local arcContainer = Instance.new("Frame")
 	arcContainer.Name = "BatteryArc"
 	arcContainer.Size = UDim2.fromScale(1, 1)
@@ -498,7 +497,7 @@ local function buildMiniRadar(gui: ScreenGui)
 end
 
 local function buildReticleAndPrompt(gui: ScreenGui)
-	-- Clean hollow circular electric aim reticle (aim-only visibility, zero center dot or inner obstructions)
+	-- Clean hollow circular electric aim reticle (zero center dot or inner obstructions)
 	local crosshair = Instance.new("Frame")
 	crosshair.Name = "Crosshair"
 	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -647,9 +646,6 @@ local function refreshBatteryAndVignette(now: number)
 		node.Center.BackgroundColor3 = karmaPalette.Core
 		node.Stroke.Color = karmaPalette.Core
 	end
-	for _, link in _arcLinks do
-		link.Bar.BackgroundColor3 = karmaPalette.Primary
-	end
 	if snapshot.MaxEnergy > _lastKnownMaxEnergy then
 		_lastKnownMaxEnergy = snapshot.MaxEnergy
 		_coreUpgradeFlashUntil = now + 1.2
@@ -668,6 +664,9 @@ local function refreshBatteryAndVignette(now: number)
 			_shardsLabel.Text = string.format("Shards: %d/%d", shards % perCore, perCore)
 			_shardsLabel.TextColor3 = karmaPalette.Core
 		end
+	end
+	for _, link in _arcLinks do
+		link.Bar.BackgroundColor3 = karmaPalette.Primary
 	end
 
 	-- Full-screen crimson damage vignette
@@ -775,10 +774,7 @@ local function updateReticleRadarAndPrompt()
 
 	-- 1. Reticle target tinting
 	local isEvilNow = _latestSnapshot ~= nil and _latestSnapshot.KarmaAlignment == "Evil"
-	local defaultReticleColor = if isEvilNow
-		then CombatConfig.Karma.Palettes.Evil.Core
-		else COLOR_RETICLE_DEFAULT
-	local reticleColor = defaultReticleColor
+	local reticleColor = if isEvilNow then CombatConfig.Karma.Palettes.Evil.Core else COLOR_RETICLE_DEFAULT
 	local reticleMode = "Default"
 	if camera then
 		local center = camera.ViewportSize * 0.5

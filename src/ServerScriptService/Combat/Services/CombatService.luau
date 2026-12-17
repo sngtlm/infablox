@@ -328,7 +328,6 @@ local function triggerElectricExplosion(target: Instance, now: number)
 		Radius = cfg.ExplosionRadius,
 	})
 
-	-- Hide and disable target parts/lights until RespawnDelay elapses
 	local savedParts: { { Part: BasePart, Transparency: number, CanCollide: boolean, CanQuery: boolean } } = {}
 	local savedLights: { { Light: Light, Enabled: boolean } } = {}
 
@@ -1416,7 +1415,6 @@ local function stepVortices(dt: number)
 		end
 
 		if v.Remaining <= 0 then
-			-- Final outward fling
 			local parts = workspace:GetPartBoundsInRadius(v.Position + Vector3.new(0, 6, 0), cfg.PullRadius, overlapParams)
 			local flungModels: { [Model]: boolean } = {}
 			local flungProps: { [BasePart]: boolean } = {}
@@ -1915,7 +1913,6 @@ local function handleLightningTether(player: Player, aimTarget: Vector3, now: nu
 		return
 	end
 
-	-- Only anchor to solid world geometry/structures (not living humanoids)
 	local targetModel, targetHum = findTargetCharacter(result.Instance)
 	if targetModel and targetHum and targetHum.Health > 0 then
 		return

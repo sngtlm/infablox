@@ -27,12 +27,19 @@ type HandOrbVisual = {
 	Light: PointLight,
 }
 
+local CombatVfxController = {}
+
+local _latestSnapshot: CombatStateSnapshot? = nil
+local _connections: { RBXScriptConnection } = {}
 type ActiveBoltProjectile = {
 	Folder: Folder,
 	Conn: RBXScriptConnection,
 	Cleanup: () -> (),
 }
 
+local _activeDrainVfx: { [number]: ActiveDrainVfx } = {}
+local _activeThrusterVfx: { [number]: { Instance } } = {}
+local _activeGrindVfx: { [number]: { Instance } } = {}
 type ActiveGrenadeVfx = {
 	Folder: Folder,
 	Core: Part,
@@ -45,13 +52,6 @@ type ActiveGrenadeVfx = {
 	Cleanup: () -> (),
 }
 
-local CombatVfxController = {}
-
-local _latestSnapshot: CombatStateSnapshot? = nil
-local _connections: { RBXScriptConnection } = {}
-local _activeDrainVfx: { [number]: ActiveDrainVfx } = {}
-local _activeThrusterVfx: { [number]: { Instance } } = {}
-local _activeGrindVfx: { [number]: { Instance } } = {}
 local _activeBoltProjectiles: { [number]: ActiveBoltProjectile } = {}
 local _activeGrenadeVfx: { [number]: ActiveGrenadeVfx } = {}
 local _activeVortexVfx: { [number]: { Cleanup: () -> () } } = {}
@@ -171,7 +171,7 @@ local function renderLightningBoltVfx(origin: Vector3, hitPosition: Vector3, did
 		end
 	end
 
-	-- Crisp cyan-white hand flash
+	-- Muzzle flash light
 	local muzzlePart = createVfxPart("MuzzleFlash", Vector3.new(0.85, 0.85, 0.85), CFrame.new(origin), BOLT_COLOR_CORE, vfxFolder)
 	muzzlePart.Shape = Enum.PartType.Ball
 	local muzzleLight = Instance.new("PointLight")
@@ -309,17 +309,15 @@ local function renderAmpMeleeVfx(
 	forward: Vector3,
 	comboStep: number,
 	hitPositions: { Vector3 }?,
-	hitTargets: { Model }?,
-	alignment: KarmaAlignment?
+	hitTargets: { Model }?
 )
-	local palette = getPalette(alignment)
 	local isFinisher = comboStep >= 3
 	local lifetime = if isFinisher then 0.24 else 0.18
 	local arcRadius = if isFinisher then 4.8 else 3.6
 	local arcSpanDeg = if isFinisher then 145 else 110
 	local rollDeg = if comboStep == 1 then 24 elseif comboStep == 2 then -24 else 0
 	local thickness = if isFinisher then 0.38 else 0.22
-	local outerColor = if isFinisher then palette.Secondary else palette.Primary
+	local outerColor = if isFinisher then AMP_FINISHER_COLOR else BOLT_COLOR_OUTER
 
 	local parentContainer: Instance = workspace.CurrentCamera or workspace
 	local vfxFolder = Instance.new("Folder")
@@ -344,7 +342,6 @@ local function renderAmpMeleeVfx(
 
 	local fadeTweenInfo = TweenInfo.new(lifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-	-- Step 3 Finisher: Grounded expanding electric shockwave ring + radial sparks
 	if isFinisher then
 		local slamPoint = if hitPositions and #hitPositions > 0
 			then hitPositions[1]
@@ -2244,11 +2241,9 @@ end
 
 local function onStateSync(snapshot: CombatStateSnapshot)
 	_latestSnapshot = snapshot
-	-- TODO: Forward read-only snapshot updates to HUD (Energy bar, Health bar, ActionState indicator).
 end
 
 local function onVfxBroadcast(payload: VfxBroadcastPayload)
-	-- Client presentation only: spawn electric sparks, Amp trail, or drain arcs here.
 	if payload.ActionId == "AmpMelee" then
 		if payload.Origin then
 			local forward = payload.Forward or payload.Direction or Vector3.new(0, 0, -1)

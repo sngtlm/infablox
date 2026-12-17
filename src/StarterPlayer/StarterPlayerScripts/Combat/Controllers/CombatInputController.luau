@@ -584,7 +584,6 @@ local function trySendLightningTether()
 	if not hit then
 		return
 	end
-	-- Do not tether onto living humanoids
 	local cur: Instance? = hit.Instance
 	while cur and cur ~= workspace do
 		if cur:IsA("Model") and cur:FindFirstChildOfClass("Humanoid") then
@@ -617,8 +616,6 @@ local function onTraversalHeartbeat(dt: number)
 	if not character then
 		stopThrusters(false)
 		stopGrinding(nil, false)
-		releaseLedge(0.2)
-		_isMantling = false
 		_isThunderDropping = false
 		return
 	end
@@ -628,8 +625,6 @@ local function onTraversalHeartbeat(dt: number)
 	if not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
 		stopThrusters(true)
 		stopGrinding(nil, true)
-		releaseLedge(0.2)
-		_isMantling = false
 		_isThunderDropping = false
 		return
 	end
@@ -738,7 +733,6 @@ local function onTraversalHeartbeat(dt: number)
 		return
 	end
 
-	-- Try snapping to nearby GrindRail when not diving and off regrab cooldown
 	if not _isThunderDropping and os.clock() >= _grindRegrabReadyAt then
 		local footPos = root.Position - Vector3.new(0, humanoid.HipHeight + root.Size.Y * 0.5, 0)
 		local bestRail: BasePart? = nil
@@ -826,7 +820,6 @@ local function onTraversalHeartbeat(dt: number)
 		return
 	end
 
-	-- Parkour Ledge Detection while airborne
 	if os.clock() >= _parkourCooldownUntil then
 		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 		if flatLook.Magnitude > 1e-3 then
@@ -996,31 +989,6 @@ function CombatInputController.Start(
 					local cfg = CombatConfig.Grind
 					stopGrinding(travelDir * cfg.JumpForwardBoost + Vector3.new(0, cfg.JumpUpBoost, 0), true)
 					return
-				end
-				-- Airborne wall-hop when facing a climbable wall
-				local lp = Players.LocalPlayer
-				local char = if lp then lp.Character else nil
-				local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-				local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
-				local pCfg = CombatConfig.Parkour
-				if
-					char
-					and hum
-					and hum.FloorMaterial == Enum.Material.Air
-					and root
-					and root:IsA("BasePart")
-					and (os.clock() - _lastWallHopTime) >= pCfg.LedgeHopCooldown
-				then
-					local rayParams = RaycastParams.new()
-					rayParams.FilterType = Enum.RaycastFilterType.Exclude
-					rayParams.FilterDescendantsInstances = { char }
-					rayParams.RespectCanCollide = true
-					local wallHit = workspace:Raycast(root.Position, root.CFrame.LookVector * pCfg.WallDetectDistance, rayParams)
-					if wallHit and math.abs(wallHit.Normal.Y) < 0.4 then
-						_lastWallHopTime = os.clock()
-						root.AssemblyLinearVelocity = Vector3.new(0, pCfg.LedgeHopUpVelocity, 0)
-						return
-					end
 				end
 			elseif input.KeyCode == Enum.KeyCode.E then
 				trySendDrainStart()

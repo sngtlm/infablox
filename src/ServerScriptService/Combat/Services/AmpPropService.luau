@@ -75,7 +75,6 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 
 	local origin = CFrame.new(0, 0, 0)
 
-	-- Main shaft (Handle)
 	local handle = makePropPart(
 		"Handle",
 		Vector3.new(0.24, 3.0, 0.24),
@@ -85,7 +84,6 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 		model
 	)
 
-	-- Lower grip wrap
 	local grip = makePropPart(
 		"Grip",
 		Vector3.new(0.30, 0.95, 0.30),
@@ -96,7 +94,6 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 	)
 	weldToHandle(handle, grip)
 
-	-- Upper tuning-fork collar
 	local collar = makePropPart(
 		"Collar",
 		Vector3.new(0.32, 0.26, 0.88),
@@ -107,7 +104,6 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 	)
 	weldToHandle(handle, collar)
 
-	-- Twin curved conductive prongs
 	local leftProng = makePropPart(
 		"LeftProng",
 		Vector3.new(0.16, 1.25, 0.16),
@@ -128,7 +124,6 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 	)
 	weldToHandle(handle, rightProng)
 
-	-- Glowing cyan neon coils on the prongs
 	local leftCoil = makePropPart(
 		"LeftCoil",
 		Vector3.new(0.22, 0.42, 0.22),
@@ -151,7 +146,6 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 	rightCoil.CastShadow = false
 	weldToHandle(handle, rightCoil)
 
-	-- Subtle conductive energy bridge at tip
 	local tipCore = makePropPart(
 		"TipCore",
 		Vector3.new(0.10, 0.10, 0.84),
@@ -171,7 +165,6 @@ local function buildAmpModel(): (Model, Part, PointLight, Trail, { BasePart })
 	tipLight.Range = 8
 	tipLight.Parent = tipCore
 
-	-- Glowing cyan-white energy ribbon along the conductive prongs
 	local trailTop = Instance.new("Attachment")
 	trailTop.Name = "TrailTop"
 	trailTop.Position = Vector3.new(0, 2.72, 0)

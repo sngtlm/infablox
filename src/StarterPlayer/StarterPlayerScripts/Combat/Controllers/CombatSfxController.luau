@@ -364,7 +364,6 @@ local function startDrainSound(casterUserId: number, fallbackOrigin: Vector3?)
 	local now = os.clock()
 	local alpha = computeDrainEnergyAlpha(casterUserId, now, now)
 
-	-- Layer 1: Continuous rising-pitch electrical hum
 	local primary = Instance.new("Sound")
 	primary.Name = "Sfx_DrainLoop_" .. tostring(casterUserId)
 	configureLayerSound(
@@ -395,7 +394,6 @@ local function startDrainSound(casterUserId: number, fallbackOrigin: Vector3?)
 	local fadeInfo = TweenInfo.new(DRAIN_FADE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(primary, fadeInfo, { Volume = spec.Volume }):Play()
 
-	-- Layer 2: Continuous crackling Tesla coil arc loop
 	local secondary: Sound? = nil
 	local secondaryBaseVol = 0
 	if spec.SecondaryLayer and spec.SecondaryLayer.SoundId ~= "" then
@@ -806,12 +804,7 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		if payload.Origin then
 			playOneShot(audio.IonicVortexCast, "IonicVortexCast", payload.CasterUserId, nil, payload.Origin)
 			if payload.ProjectileId and payload.Direction then
-				startVortexSound(
-					payload.ProjectileId,
-					payload.Origin,
-					payload.Direction,
-					payload.Speed or CombatConfig.IonicVortex.TravelSpeed
-				)
+				startVortexSound(payload.ProjectileId, payload.Origin, payload.Direction, payload.Speed or CombatConfig.IonicVortex.TravelSpeed)
 			end
 		end
 	elseif payload.ActionId == "IonicVortexEnd" then

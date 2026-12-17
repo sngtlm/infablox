@@ -36,20 +36,7 @@ type JointOffsets = {
 	Neck: CFrame,
 }
 
-type AnimAction =
-	"None"
-	| "LightningBolt"
-	| "Shockwave"
-	| "ShockGrenade"
-	| "IonicVortex"
-	| "KineticThrow"
-	| "Thrusters"
-	| "ThunderDrop"
-	| "Grinding"
-	| "AmpMelee1"
-	| "AmpMelee2"
-	| "AmpMelee3"
-	| "Drain"
+type AnimAction = "None" | "LightningBolt" | "Shockwave" | "ShockGrenade" | "IonicVortex" | "KineticThrow" | "Thrusters" | "ThunderDrop" | "Grinding" | "AmpMelee1" | "AmpMelee2" | "AmpMelee3" | "Drain"
 
 type PlayerAnimState = {
 	AimWeight: number,
@@ -398,7 +385,6 @@ local function accumulateAmpSwing(rig: JointRig, offsets: JointOffsets, step: nu
 	end
 
 	if step == 1 then
-		-- Step 1: Bold right-to-left horizontal slash across the body
 		local armX = math.rad(78)
 		local armY = math.rad(-62) + math.rad(140) * swingAlpha
 		local torsoY = math.rad(34) - math.rad(68) * swingAlpha
@@ -413,7 +399,6 @@ local function accumulateAmpSwing(rig: JointRig, offsets: JointOffsets, step: nu
 			offsets.TorsoJoint = blendInto(offsets.TorsoJoint, CFrame.Angles(0, 0, -torsoY), env)
 		end
 	elseif step == 2 then
-		-- Step 2: Crisp left-to-right backhand return slash
 		local armX = math.rad(80)
 		local armY = math.rad(74) - math.rad(140) * swingAlpha
 		local torsoY = math.rad(-34) + math.rad(72) * swingAlpha
@@ -428,7 +413,6 @@ local function accumulateAmpSwing(rig: JointRig, offsets: JointOffsets, step: nu
 			offsets.TorsoJoint = blendInto(offsets.TorsoJoint, CFrame.Angles(0, 0, -torsoY), env)
 		end
 	else
-		-- Step 3 (Finisher): High overhead windup into heavy downward Amp slam
 		local slamAlpha = if progress < 0.25
 			then 0
 			elseif progress < 0.50 then (progress - 0.25) / 0.25
@@ -469,7 +453,6 @@ local function accumulateDrainPose(rig: JointRig, offsets: JointOffsets, state: 
 	end
 
 	if rig.IsR15 then
-		-- Arms wide apart: right arm extended out/forward toward source, left arm flared wide left & back/down
 		offsets.RightShoulder = blendInto(
 			offsets.RightShoulder,
 			CFrame.Angles(math.rad(86) + pitchOffset + tremorA, math.rad(-16) + tremorB * 0.5, math.rad(34) + tremorB),
@@ -815,13 +798,7 @@ local function onPreSimulation(dt: number)
 			state.StaggerWeight = 0
 		end
 
-		if
-			state.Action ~= "None"
-			and state.Action ~= "Drain"
-			and state.Action ~= "Thrusters"
-			and state.Action ~= "ThunderDrop"
-			and state.Action ~= "Grinding"
-		then
+		if state.Action ~= "None" and state.Action ~= "Drain" and state.Action ~= "Thrusters" and state.Action ~= "ThunderDrop" and state.Action ~= "Grinding" then
 			if (now - state.ActionStart) >= state.ActionDuration then
 				state.Action = "None"
 			end
