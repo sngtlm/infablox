@@ -1,6 +1,7 @@
 --!strict
 
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -44,7 +45,11 @@ local _ledgeWallNormal: Vector3 = Vector3.zAxis
 local _ledgeTopPos: Vector3 = Vector3.zero
 local _ledgeHangPos: Vector3 = Vector3.zero
 local _parkourCooldownUntil: number = 0
-local _lastWallHopTime: number = 0
+local _hasUsedWallJump = false
+local _lastWallJumpTime = -math.huge
+local _windowFocused = true
+local _speedHumanoid: Humanoid? = nil
+local _originalSpeed: number? = nil
 local _mantleStartPos: Vector3 = Vector3.zero
 local _mantleEndPos: Vector3 = Vector3.zero
 local _mantleElapsed: number = 0
@@ -610,6 +615,130 @@ local function trySendLightningTether()
 	})
 end
 
+local function gameplayFocused(): boolean
+	return _windowFocused and not GuiService.MenuIsOpen and UserInputService:GetFocusedTextBox() == nil
+end
+
+local function isStaggered(character: Model): boolean
+	local snapshot = CombatVfxController.GetLatestSnapshot()
+	return character:GetAttribute("IsStaggered") == true or (snapshot ~= nil and snapshot.ActionState == "Staggered")
+end
+
+local function updateMovement(player: Player, character: Model, humanoid: Humanoid, root: BasePart)
+	local cfg = CombatConfig.Movement
+	local moving = humanoid.MoveDirection.Magnitude > cfg.MoveIntentThreshold
+	local backward = humanoid.MoveDirection:Dot(root.CFrame.LookVector) < cfg.BackwardDotThreshold
+	local aiming = player:GetAttribute("IsAiming") == true
+	local staggered = isStaggered(character)
+	local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+	local sprint = shift and moving and not backward and gameplayFocused() and not aiming and not staggered
+		and not player:GetAttribute("IsDraining") and not UserInputService:IsKeyDown(Enum.KeyCode.E)
+		and not (_isGrinding or _isLedgeHanging or _isMantling or _isTethering or _isThunderDropping)
+	if player:GetAttribute("IsSprinting") ~= sprint then
+		player:SetAttribute("IsSprinting", sprint)
+	end
+
+	-- Respect server immobilization and do not capture a stagger speed for cleanup.
+	if humanoid.WalkSpeed <= 0 or character:GetAttribute("IsStaggered") == true then
+		return
+	end
+	if _speedHumanoid ~= humanoid then
+		_speedHumanoid = humanoid
+		_originalSpeed = humanoid.WalkSpeed
+	end
+	local speed = if sprint then cfg.SprintSpeed
+		elseif backward then cfg.BackpedalSpeed
+		elseif aiming then cfg.AimWalkSpeed
+		else cfg.WalkSpeed
+	if humanoid.WalkSpeed ~= speed then
+		humanoid.WalkSpeed = speed
+	end
+end
+
+local function resetMovement()
+	local player = Players.LocalPlayer
+	player:SetAttribute("IsSprinting", false)
+	player:SetAttribute("LastWallJumpTime", nil)
+	local humanoid, speed = _speedHumanoid, _originalSpeed
+	if humanoid and humanoid.Parent and speed and humanoid.WalkSpeed > 0 then
+		humanoid.WalkSpeed = speed
+	end
+	_speedHumanoid, _originalSpeed = nil, nil
+	_hasUsedWallJump = false
+	_lastWallJumpTime = -math.huge
+	_parkourCooldownUntil = 0
+	_isMantling, _isLedgeHanging, _isThunderDropping = false, false, false
+	_thrusterElapsed, _thrusterExhausted = 0, false
+	stopThrusters(false)
+	stopGrinding(nil, false)
+	stopTether(false)
+	player:SetAttribute("IsLedgeHanging", false)
+	player:SetAttribute("IsMantling", false)
+	player:SetAttribute("IsThunderDropping", false)
+end
+
+local function nearestWall(character: Model, root: BasePart, move: Vector3): RaycastResult?
+	local cfg = CombatConfig.Parkour
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
+	params.CollisionGroup = root.CollisionGroup
+	local best: RaycastResult? = nil
+	local forward = root.CFrame.LookVector
+	local heading = math.atan2(forward.Z, forward.X)
+	for i = 0, cfg.WallJumpRayCount do
+		local angle = heading + i * math.pi * 2 / cfg.WallJumpRayCount
+		local dir = if i == cfg.WallJumpRayCount then Vector3.new(move.X, 0, move.Z)
+			else Vector3.new(math.cos(angle), 0, math.sin(angle))
+		if dir.Magnitude > 0 then
+			local hit = workspace:Raycast(root.Position, dir.Unit * cfg.WallJumpDetectDistance, params)
+			if hit and math.abs(hit.Normal.Y) < cfg.WallJumpMaxNormalY and (not best or hit.Distance < best.Distance) then
+				best = hit
+			end
+		end
+	end
+	return best
+end
+
+local function tryWallJump()
+	local cfg = CombatConfig.Parkour
+	local now = os.clock()
+	if _hasUsedWallJump or now - _lastWallJumpTime < cfg.WallJumpCooldown
+		or _isTethering or _isGrinding or _isLedgeHanging or _isMantling or _isThunderDropping then
+		return
+	end
+	local player = Players.LocalPlayer
+	local character = player.Character
+	if not character or player:GetAttribute("IsDraining") or isStaggered(character) then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or humanoid.FloorMaterial ~= Enum.Material.Air
+		or not root or not root:IsA("BasePart") or root.Anchored then
+		return
+	end
+	local state = humanoid:GetState()
+	if state ~= Enum.HumanoidStateType.Freefall and state ~= Enum.HumanoidStateType.Jumping then
+		return
+	end
+	local move = humanoid.MoveDirection
+	local hit = nearestWall(character, root, move)
+	if not hit then
+		return
+	end
+	_hasUsedWallJump = true
+	_lastWallJumpTime = now
+	_parkourCooldownUntil = math.max(_parkourCooldownUntil, now + cfg.WallJumpCooldown)
+	stopThrusters(true)
+	local normal = Vector3.new(hit.Normal.X, 0, hit.Normal.Z).Unit
+	local along = Vector3.yAxis:Cross(normal)
+	root.AssemblyLinearVelocity = normal * cfg.WallJumpPushVelocity + Vector3.yAxis * cfg.WallJumpUpVelocity
+		+ along * move:Dot(along) * cfg.WallJumpAlongVelocity
+	player:SetAttribute("LastWallJumpTime", now)
+end
+
 local function onTraversalHeartbeat(dt: number)
 	local lp = Players.LocalPlayer
 	local character = if lp then lp.Character else nil
@@ -625,8 +754,16 @@ local function onTraversalHeartbeat(dt: number)
 	if not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
 		stopThrusters(true)
 		stopGrinding(nil, true)
+		if _speedHumanoid then
+			resetMovement()
+		end
 		_isThunderDropping = false
 		return
+	end
+
+	updateMovement(lp, character, humanoid, root)
+	if humanoid.FloorMaterial ~= Enum.Material.Air then
+		_hasUsedWallJump = false
 	end
 
 	local parkourCfg = CombatConfig.Parkour
@@ -769,6 +906,7 @@ local function onTraversalHeartbeat(dt: number)
 			_grindSign = if refDir:Dot(bestAxis) >= 0 then 1 else -1
 			_grindRail = bestRail
 			_grindT = bestT
+			_hasUsedWallJump = false
 			_isGrinding = true
 			_thrusterElapsed = 0
 			_thrusterExhausted = false
@@ -826,6 +964,7 @@ local function onTraversalHeartbeat(dt: number)
 			local n, topP, hangP = detectLedgeAt(character, root.Position, flatLook.Unit)
 			if n and topP and hangP then
 				stopThrusters(true)
+				_hasUsedWallJump = false
 				_isLedgeHanging = true
 				_ledgeWallNormal = n
 				_ledgeTopPos = topP
@@ -905,13 +1044,19 @@ function CombatInputController.Start(
 		CombatInputController.Stop()
 	end
 
+	_windowFocused = true
+	resetMovement()
+	table.insert(_connections, Players.LocalPlayer.CharacterRemoving:Connect(resetMovement))
+	table.insert(_connections, UserInputService.WindowFocused:Connect(function()
+		_windowFocused = true
+	end))
 	_actionRemote = actionRemote
 	_onLocalLightningBolt = onLocalLightningBolt
 
 	table.insert(
 		_connections,
 		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-			if gameProcessed then
+			if not gameplayFocused() or (gameProcessed and input.KeyCode ~= Enum.KeyCode.Space) then
 				return
 			end
 
@@ -990,6 +1135,7 @@ function CombatInputController.Start(
 					stopGrinding(travelDir * cfg.JumpForwardBoost + Vector3.new(0, cfg.JumpUpBoost, 0), true)
 					return
 				end
+				tryWallJump()
 			elseif input.KeyCode == Enum.KeyCode.E then
 				trySendDrainStart()
 				return
@@ -1011,6 +1157,12 @@ function CombatInputController.Start(
 	table.insert(
 		_connections,
 		UserInputService.WindowFocusReleased:Connect(function()
+			_windowFocused = false
+			Players.LocalPlayer:SetAttribute("IsSprinting", false)
+			local humanoid = _speedHumanoid
+			if humanoid and humanoid.WalkSpeed == CombatConfig.Movement.SprintSpeed then
+				humanoid.WalkSpeed = CombatConfig.Movement.WalkSpeed
+			end
 			stopThrusters(true)
 			trySendDrainStop()
 		end)
@@ -1018,6 +1170,8 @@ function CombatInputController.Start(
 end
 
 function CombatInputController.Stop()
+	resetMovement()
+	Players.LocalPlayer:SetAttribute("IsSprinting", nil)
 	for _, connection in _connections do
 		connection:Disconnect()
 	end

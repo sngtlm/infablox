@@ -551,8 +551,9 @@ local CONTROLS_OVERLAY_LINES: { string } = table.freeze({
 	"V — Lightning Tether",
 	"X — Ionic Vortex",
 	"Z — Radar Pulse",
+	"Hold Shift — Sprint",
 	"Hold Space (mid-air) — Static Thrusters",
-	"Space (on rail / ledge / wall) — Rail Jump-Off / Mantle / Wall-Hop",
+	"Space — Wall-Jump near a wall / Rail Jump-Off / Mantle",
 	"K — Toggle Karma (Good / Evil)",
 })
 

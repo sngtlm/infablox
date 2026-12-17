@@ -14,20 +14,10 @@ export type VfxBroadcastPayload = CombatTypes.VfxBroadcastPayload
 local CombatCameraController = {}
 
 local RENDER_STEP_NAME = "CombatCameraUpdate"
-local DEFAULT_CAMERA_OFFSET = Vector3.new(2.0, 0.75, 0)
-local AIM_CAMERA_OFFSET = Vector3.new(2.35, 0.85, 0)
-local DRAIN_CAMERA_OFFSET = Vector3.new(1.5, 0.55, -1.5)
-local DEFAULT_FOV = 70
-local AIM_FOV = 55
-local DRAIN_FOV = 50
-local LERP_SPEED = 12
-local YAW_TURN_SPEED = 18
-local DRAIN_YAW_TURN_SPEED = 10
+local CAMERA = require(ReplicatedStorage.Combat.Config.CombatConfig).Camera
 
 local _isAiming = false
 local _isDraining = false
-local _drainSourcePos: Vector3? = nil
-local _drainTargetPart: BasePart? = nil
 local _windowFocused = true
 local _connections: { RBXScriptConnection } = {}
 local _isBound = false
@@ -52,11 +42,8 @@ local function getCharacterParts(): (Humanoid?, BasePart?)
 	return humanoid, character.PrimaryPart
 end
 
-local function setDraining(draining: boolean, sourcePos: Vector3?, targetPart: BasePart?)
+local function setDraining(draining: boolean)
 	_isDraining = draining
-	_drainSourcePos = if draining then sourcePos else nil
-	_drainTargetPart = if draining then targetPart else nil
-
 	local localPlayer = Players.LocalPlayer
 	if localPlayer then
 		localPlayer:SetAttribute("IsDraining", draining)
@@ -92,11 +79,6 @@ function CombatCameraController.SetAiming(aiming: boolean)
 	if localPlayer then
 		localPlayer:SetAttribute("IsAiming", aiming)
 	end
-
-	local humanoid = getCharacterParts()
-	if humanoid then
-		humanoid.AutoRotate = not (aiming or _isDraining)
-	end
 end
 
 local function onRenderStep(dt: number)
@@ -116,11 +98,30 @@ local function onRenderStep(dt: number)
 		end
 	end
 
-	local alpha = 1 - math.exp(-LERP_SPEED * dt)
+	local alpha = 1 - math.exp(-CAMERA.BlendSpeed * dt)
 	local camera = workspace.CurrentCamera
 	local humanoid, rootPart = getCharacterParts()
 
-	local targetFov = if _isDraining then DRAIN_FOV elseif _isAiming then AIM_FOV else DEFAULT_FOV
+	local player = Players.LocalPlayer
+	local locked = _windowFocused and not menuOpen
+	local traversal = player:GetAttribute("IsGrinding") or player:GetAttribute("IsLedgeHanging")
+		or player:GetAttribute("IsMantling")
+	local draining = _isDraining or player:GetAttribute("IsDraining") == true
+	local sprint = locked and player:GetAttribute("IsSprinting") == true
+	local targetFov, targetOffset = CAMERA.DefaultFov, CAMERA.DefaultOffset
+	if draining then
+		targetFov, targetOffset = CAMERA.DrainFov, CAMERA.DrainOffset
+	elseif _isAiming then
+		targetFov, targetOffset = CAMERA.AimFov, CAMERA.AimOffset
+	elseif sprint then
+		targetFov, targetOffset = CAMERA.SprintFov, CAMERA.SprintOffset
+	end
+	local kick = player:GetAttribute("LastWallJumpTime")
+	if typeof(kick) == "number" and locked and not (draining or _isAiming or traversal) then
+		local progress = math.clamp((os.clock() - kick) / CAMERA.WallJumpPulseDuration, 0, 1)
+		targetFov += CAMERA.WallJumpFovBoost * math.sin(progress * math.pi)
+	end
+	local look = if camera then camera.CFrame.LookVector else nil
 	if camera then
 		camera.FieldOfView = camera.FieldOfView + (targetFov - camera.FieldOfView) * alpha
 
@@ -143,41 +144,16 @@ local function onRenderStep(dt: number)
 	end
 
 	if humanoid then
-		local targetOffset = if _isDraining
-			then DRAIN_CAMERA_OFFSET
-			elseif _isAiming then AIM_CAMERA_OFFSET
-			else DEFAULT_CAMERA_OFFSET
 		humanoid.CameraOffset = humanoid.CameraOffset:Lerp(targetOffset, alpha)
-
-		if _isDraining or _isAiming then
-			if humanoid.AutoRotate then
-				humanoid.AutoRotate = false
-			end
-		else
-			if not humanoid.AutoRotate then
-				humanoid.AutoRotate = true
-			end
-		end
+		humanoid.AutoRotate = not (locked or draining or traversal)
 	end
 
-	if _isDraining and humanoid and humanoid.Health > 0 and rootPart then
-		local sourcePos = if _drainTargetPart and _drainTargetPart.Parent
-			then _drainTargetPart.Position
-			else _drainSourcePos
-		if sourcePos then
-			local toSource = Vector3.new(sourcePos.X - rootPart.Position.X, 0, sourcePos.Z - rootPart.Position.Z)
-			if toSource.Magnitude > 1e-2 then
-				local targetCFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + toSource.Unit)
-				local yawAlpha = 1 - math.exp(-DRAIN_YAW_TURN_SPEED * dt)
-				rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, yawAlpha)
-			end
-		end
-	elseif _isAiming and camera and humanoid and humanoid.Health > 0 and rootPart then
-		local look = camera.CFrame.LookVector
+	-- Traversal owns its orientation. Never feed camera shake back into character yaw.
+	if locked and not traversal and not draining and look and humanoid and humanoid.Health > 0 and rootPart then
 		local flatLook = Vector3.new(look.X, 0, look.Z)
 		if flatLook.Magnitude > 1e-3 then
 			local targetCFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + flatLook.Unit)
-			local yawAlpha = 1 - math.exp(-YAW_TURN_SPEED * dt)
+			local yawAlpha = 1 - math.exp(-CAMERA.YawTurnSpeed * dt)
 			rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, yawAlpha)
 		end
 	end
@@ -222,9 +198,9 @@ function CombatCameraController.Start(vfxRemote: RemoteEvent?, stateSyncRemote: 
 					return
 				end
 				if payload.ActionId == "DrainStart" then
-					setDraining(true, payload.SourcePosition, payload.TargetPart)
+					setDraining(true)
 				elseif payload.ActionId == "DrainStop" then
-					setDraining(false, nil, nil)
+					setDraining(false)
 				elseif payload.ActionId == "IonicVortexStart" then
 					CombatCameraController.AddShake(0.65, 0.35)
 				elseif payload.ActionId == "KineticThrow" then
@@ -251,7 +227,7 @@ function CombatCameraController.Start(vfxRemote: RemoteEvent?, stateSyncRemote: 
 			_connections,
 			stateSyncRemote.OnClientEvent:Connect(function(snapshot: CombatStateSnapshot)
 				if snapshot.ActionState ~= "Draining" and _isDraining then
-					setDraining(false, nil, nil)
+					setDraining(false)
 				end
 			end)
 		)
@@ -304,7 +280,16 @@ end
 
 function CombatCameraController.Stop()
 	CombatCameraController.SetAiming(false)
-	setDraining(false, nil, nil)
+	setDraining(false)
+	local humanoid = getCharacterParts()
+	if humanoid then
+		humanoid.AutoRotate = true
+		humanoid.CameraOffset = Vector3.zero
+	end
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera.FieldOfView = CAMERA.DefaultFov
+	end
 	if _isBound then
 		_isBound = false
 		RunService:UnbindFromRenderStep(RENDER_STEP_NAME)

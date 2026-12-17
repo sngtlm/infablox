@@ -5,7 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-export type LocomotionState = "Idle" | "Walk" | "Run" | "Jump" | "Fall"
+export type LocomotionState = "Idle" | "Walk" | "WalkBack" | "Run" | "Jump" | "WallJump" | "Fall"
 
 type CharacterRigSession = {
 	Character: Model,
@@ -26,6 +26,8 @@ local LocomotionAnimationController = {}
 local PUBLISHED_ASSET_IDS: { [LocomotionState]: string } = table.freeze({
 	Idle = "",
 	Walk = "",
+	WalkBack = "",
+	WallJump = "",
 	Run = "",
 	Jump = "",
 	Fall = "",
@@ -34,32 +36,14 @@ local PUBLISHED_ASSET_IDS: { [LocomotionState]: string } = table.freeze({
 local LOCOMOTION_STATES: { LocomotionState } = table.freeze({
 	"Idle",
 	"Walk",
+	"WalkBack",
+	"WallJump",
 	"Run",
 	"Jump",
 	"Fall",
 })
 
-local CONFIG = table.freeze({
-	MoveIntentThreshold = 0.05,
-	IdleSpeedThreshold = 0.85,
-	RunEnterSpeed = 9.75,
-	RunExitSpeed = 8.25,
-	WalkRefSpeed = 7.0,
-	RunRefSpeed = 16.0,
-	MinWalkRate = 0.55,
-	MaxWalkRate = 1.45,
-	MinRunRate = 0.72,
-	MaxRunRate = 1.55,
-	JumpMinHoldDuration = 0.24,
-	JumpToFallVelY = -4.0,
-	FadeTimes = table.freeze({
-		Idle = 0.18,
-		Walk = 0.14,
-		Run = 0.14,
-		Jump = 0.08,
-		Fall = 0.14,
-	}),
-})
+local CONFIG = require(ReplicatedStorage.Combat.Config.CombatConfig).Movement
 
 local _cachedAssetIds: { [LocomotionState]: string } = {}
 local _activeSession: CharacterRigSession? = nil
@@ -194,10 +178,10 @@ local function transitionToState(session: CharacterRigSession, nextState: Locomo
 	if nextState ~= "Idle" then
 		local nextTrack = session.Tracks[nextState]
 		if nextTrack then
-			if nextState == "Jump" then
+			if nextState == "Jump" or nextState == "WallJump" then
 				nextTrack:Play(fadeTime, 1, 1)
 				nextTrack.TimePosition = 0
-			elseif not nextTrack.IsPlaying then
+			else
 				nextTrack:Play(fadeTime, 1, 1)
 			end
 		end
@@ -212,6 +196,15 @@ local function computeDesiredState(session: CharacterRigSession, now: number): (
 	local humState = humanoid:GetState()
 	local vel = rootPart.AssemblyLinearVelocity
 	local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+
+	if session.CurrentState == "WallJump" and humanoid.FloorMaterial == Enum.Material.Air then
+		local kick = Players.LocalPlayer:GetAttribute("LastWallJumpTime")
+		if typeof(kick) == "number" and now - kick < CONFIG.WallJumpHoldDuration
+			and not Players.LocalPlayer:GetAttribute("IsGrinding")
+			and not Players.LocalPlayer:GetAttribute("IsLedgeHanging") then
+			return "WallJump", 1
+		end
+	end
 
 	if humState == Enum.HumanoidStateType.Jumping then
 		if now > session.JumpHoldUntil then
@@ -234,10 +227,13 @@ local function computeDesiredState(session: CharacterRigSession, now: number): (
 	end
 
 	local effectiveSpeed = if horizSpeed > 0.1 then horizSpeed else humanoid.WalkSpeed * humanoid.MoveDirection.Magnitude
+	if humanoid.MoveDirection:Dot(rootPart.CFrame.LookVector) < CONFIG.BackwardDotThreshold then
+		return "WalkBack", math.clamp(effectiveSpeed / CONFIG.BackpedalRefSpeed, CONFIG.MinWalkRate, CONFIG.MaxWalkRate)
+	end
 	local currentlyRunning = session.CurrentState == "Run"
 	local runThreshold = if currentlyRunning then CONFIG.RunExitSpeed else CONFIG.RunEnterSpeed
 
-	if effectiveSpeed >= runThreshold then
+	if Players.LocalPlayer:GetAttribute("IsSprinting") and effectiveSpeed >= runThreshold then
 		local rate = math.clamp(effectiveSpeed / CONFIG.RunRefSpeed, CONFIG.MinRunRate, CONFIG.MaxRunRate)
 		return "Run", rate
 	else
@@ -262,7 +258,7 @@ local function stepSession(session: CharacterRigSession)
 	local desiredState, playbackRate = computeDesiredState(session, now)
 	transitionToState(session, desiredState)
 
-	if desiredState == "Walk" or desiredState == "Run" then
+	if desiredState == "Walk" or desiredState == "WalkBack" or desiredState == "Run" then
 		local track = session.Tracks[desiredState]
 		if track and track.IsPlaying then
 			track:AdjustSpeed(playbackRate)
@@ -316,7 +312,7 @@ local function attachToCharacter(character: Model)
 				return animator:LoadAnimation(anim)
 			end)
 			if ok and loadedTrack then
-				loadedTrack.Looped = (state ~= "Jump")
+				loadedTrack.Looped = state ~= "Jump" and state ~= "WallJump"
 				loadedTrack.Priority = if state == "Idle"
 					then Enum.AnimationPriority.Core
 					else Enum.AnimationPriority.Movement
@@ -359,11 +355,20 @@ local function attachToCharacter(character: Model)
 		end)
 	)
 
+	table.insert(
+		session.Connections,
+		Players.LocalPlayer:GetAttributeChangedSignal("LastWallJumpTime"):Connect(function()
+			if typeof(Players.LocalPlayer:GetAttribute("LastWallJumpTime")) == "number" then
+				transitionToState(session, "WallJump")
+			end
+		end)
+	)
+
 	-- Catch jump onset immediately on StateChanged for snappy launch timing
 	table.insert(
 		session.Connections,
 		humanoid.StateChanged:Connect(function(_oldState: Enum.HumanoidStateType, newState: Enum.HumanoidStateType)
-			if newState == Enum.HumanoidStateType.Jumping then
+			if newState == Enum.HumanoidStateType.Jumping and session.CurrentState ~= "WallJump" then
 				session.JumpHoldUntil = os.clock() + CONFIG.JumpMinHoldDuration
 				transitionToState(session, "Jump")
 			end
