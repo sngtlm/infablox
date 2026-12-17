@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AmpPropService = require(script.Parent.Services.AmpPropService)
+local AvatarOverrideService = require(script.Parent.Services.AvatarOverrideService)
 local CombatService = require(script.Parent.Services.CombatService)
 local PlayerCombatState = require(script.Parent.State.PlayerCombatState)
 
@@ -12,6 +13,7 @@ local actionRemote = remotesFolder:WaitForChild("CombatActionRequest") :: Remote
 local stateSyncRemote = remotesFolder:WaitForChild("CombatStateSync") :: RemoteEvent
 local vfxBroadcastRemote = remotesFolder:WaitForChild("CombatVfxBroadcast") :: RemoteEvent
 
+AvatarOverrideService.Start()
 CombatService.Start(actionRemote, vfxBroadcastRemote, stateSyncRemote)
 
 local function bindCharacterHealth(player: Player, character: Model)
@@ -47,12 +49,11 @@ local function onPlayerAdded(player: Player)
 		bindCharacterHealth(player, character)
 	end)
 
-	if player.Character then
-		bindCharacterHealth(player, player.Character)
-	end
+	AvatarOverrideService.InitPlayer(player)
 end
 
 local function onPlayerRemoving(player: Player)
+	AvatarOverrideService.CleanupPlayer(player)
 	AmpPropService.CleanupPlayer(player)
 	CombatService.CleanupPlayer(player)
 end

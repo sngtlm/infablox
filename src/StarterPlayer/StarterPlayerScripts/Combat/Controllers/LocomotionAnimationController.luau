@@ -278,8 +278,11 @@ local function attachToCharacter(character: Model)
 		return
 	end
 
-	-- R15 check: gracefully skip R6 rigs
-	if humanoid.RigType ~= Enum.HumanoidRigType.R15 or not character:FindFirstChild("UpperTorso") then
+	-- R15 check: gracefully skip R6 rigs (wait briefly for UpperTorso replication on respawn)
+	if humanoid.RigType ~= Enum.HumanoidRigType.R15 then
+		return
+	end
+	if not character:WaitForChild("UpperTorso", 5) then
 		return
 	end
 
