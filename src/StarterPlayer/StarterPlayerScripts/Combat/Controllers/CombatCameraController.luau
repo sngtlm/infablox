@@ -27,6 +27,11 @@ local _shakeElapsed = 0
 local _lastParkourRootY: number? = nil
 local _parkourVertLag: number = 0
 local _lastPoleLaunchTrigger: number = 0
+local _slingshotActive: boolean = false
+local _slingshotElapsed: number = 0
+local _slingshotWhipped: boolean = false
+local _slingshotPosOffset: Vector3 = Vector3.zero
+local _slingshotFovOffset: number = 0
 local _rng = Random.new()
 
 local function getCharacterParts(): (Humanoid?, BasePart?)
@@ -112,8 +117,48 @@ local function onRenderStep(dt: number)
 	local poleTrigger = player:GetAttribute("PoleLaunchTrigger")
 	if type(poleTrigger) == "number" and poleTrigger ~= _lastPoleLaunchTrigger then
 		_lastPoleLaunchTrigger = poleTrigger
-		CombatCameraController.AddShake(0.24, 0.14)
+		_slingshotActive = true
+		_slingshotElapsed = 0
+		_slingshotWhipped = false
 	end
+
+	-- Two-phase weighted "Slingshot" launch camera effect
+	local targetSlingshotPos = Vector3.zero
+	local targetSlingshotFov = 0
+	if _slingshotActive then
+		local landedEarly = _slingshotElapsed > 0.14 and humanoid ~= nil and humanoid.FloorMaterial ~= Enum.Material.Air
+		local chainedThrusters = player:GetAttribute("IsThrustering") == true
+		if landedEarly or chainedThrusters or poleRiding then
+			_slingshotActive = false
+		else
+			_slingshotElapsed += dt
+			if _slingshotElapsed < 0.12 then
+				-- Phase 1: Elastic lag / tension (0.12s) — hold camera slightly back & below with subtle FOV compression
+				local p1 = math.clamp(_slingshotElapsed / 0.12, 0, 1)
+				local tension = math.sin(p1 * math.pi * 0.5)
+				targetSlingshotPos = Vector3.new(0, -2.6 * tension, 1.8 * tension)
+				targetSlingshotFov = -2.5 * p1
+			elseif _slingshotElapsed < 0.52 then
+				-- Phase 2: Whip & spring catch-up (0.40s) — punchy FOV expansion + launch shake, damping cleanly to apex
+				if not _slingshotWhipped then
+					_slingshotWhipped = true
+					CombatCameraController.AddShake(0.28, 0.16)
+				end
+				local p2 = math.clamp((_slingshotElapsed - 0.12) / 0.40, 0, 1)
+				local whip = math.sin(p2 * math.pi)
+				targetSlingshotPos = Vector3.new(0, 0.45 * whip, -0.5 * whip)
+				targetSlingshotFov = 11.0 * whip
+			else
+				_slingshotActive = false
+			end
+		end
+	end
+
+	local slingPosRate = if _slingshotActive then 18 else 10
+	local slingFovRate = if _slingshotActive then 16 else 9
+	_slingshotPosOffset = _slingshotPosOffset:Lerp(targetSlingshotPos, 1 - math.exp(-slingPosRate * dt))
+	_slingshotFovOffset += (targetSlingshotFov - _slingshotFovOffset) * (1 - math.exp(-slingFovRate * dt))
+
 	local traversal = player:GetAttribute("IsGrinding") or player:GetAttribute("IsLedgeHanging")
 		or player:GetAttribute("IsMantling") or poleRiding
 	local draining = _isDraining or player:GetAttribute("IsDraining") == true
@@ -129,6 +174,7 @@ local function onRenderStep(dt: number)
 	if poleRiding then
 		targetFov = CAMERA.DefaultFov + 6
 	end
+	targetFov += _slingshotFovOffset
 	local kick = player:GetAttribute("LastWallJumpTime")
 	if typeof(kick) == "number" and locked and not (draining or _isAiming or traversal) then
 		local progress = math.clamp((os.clock() - kick) / CAMERA.WallJumpPulseDuration, 0, 1)
@@ -175,7 +221,7 @@ local function onRenderStep(dt: number)
 			_parkourVertLag += (0 - _parkourVertLag) * (1 - math.exp(-12 * dt))
 		end
 
-		local dampedOffset = targetOffset + Vector3.new(0, _parkourVertLag, 0)
+		local dampedOffset = targetOffset + Vector3.new(0, _parkourVertLag, 0) + _slingshotPosOffset
 		humanoid.CameraOffset = humanoid.CameraOffset:Lerp(dampedOffset, alpha)
 		humanoid.AutoRotate = not (locked or draining or traversal)
 	end

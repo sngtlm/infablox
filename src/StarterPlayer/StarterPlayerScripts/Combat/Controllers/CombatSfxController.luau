@@ -900,7 +900,7 @@ function CombatSfxController.StartPoleRide(character: Model)
 	local spec = CombatConfig.Audio.PoleRideLoop
 	local primary = Instance.new("Sound")
 	primary.Name = "Sfx_PoleRideLoop"
-	configureLayerSound(primary, spec.SoundId, spec.Volume, spec.BasePitch, spec.RollOffMaxDistance, true, spec.Eq, nil)
+	configureLayerSound(primary, spec.SoundId, spec.Volume, spec.BasePitch, spec.PitchJitter, spec.RollOffMaxDistance, true, nil, spec.Eq)
 	primary.Parent = root
 	primary:Play()
 	_poleRidePrimary = primary
@@ -909,7 +909,7 @@ function CombatSfxController.StartPoleRide(character: Model)
 		local secSpec = spec.SecondaryLayer
 		local sec = Instance.new("Sound")
 		sec.Name = "Sfx_PoleRideLoop_Arc"
-		configureLayerSound(sec, secSpec.SoundId, secSpec.Volume, secSpec.BasePitch, spec.RollOffMaxDistance, true, secSpec.Eq, nil)
+		configureLayerSound(sec, secSpec.SoundId, secSpec.Volume, secSpec.BasePitch, secSpec.PitchJitter, spec.RollOffMaxDistance, true, nil, secSpec.Eq)
 		sec.Parent = root
 		sec:Play()
 		_poleRideSecondary = sec

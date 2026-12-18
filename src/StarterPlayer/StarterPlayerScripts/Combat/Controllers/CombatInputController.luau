@@ -888,7 +888,7 @@ local function stopPoleRide(exitVelocity: Vector3?, launchPos: Vector3?)
 		lp:SetAttribute("PoleRideProgress", 0)
 		if launchPos then
 			_poleLaunchTriggerCount += 1
-			_poleLaunchingUntil = os.clock() + 0.65
+			_poleLaunchingUntil = os.clock() + 0.85
 			lp:SetAttribute("IsPoleLaunching", true)
 			lp:SetAttribute("PoleLaunchTrigger", _poleLaunchTriggerCount)
 		end
@@ -896,7 +896,8 @@ local function stopPoleRide(exitVelocity: Vector3?, launchPos: Vector3?)
 		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
 		if exitVelocity and root and root:IsA("BasePart") then
 			if launchPos then
-				root.CFrame = CFrame.lookAt(launchPos, launchPos - _poleOutwardNormal)
+				local launchOrigin = launchPos + Vector3.new(0, 1.0, 0)
+				root.CFrame = CFrame.lookAt(launchOrigin, launchOrigin - _poleOutwardNormal)
 			end
 			root.AssemblyLinearVelocity = exitVelocity
 		end
