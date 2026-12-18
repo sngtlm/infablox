@@ -289,6 +289,9 @@ export type ParkourConfig = {
 	LedgeJumpUpVelocity: number,
 	LedgeHopCooldown: number,
 	LedgeJumpWindup: number,
+	LedgeSideHopWindup: number,
+	LedgeSideHopVelocity: number,
+	LedgeSideHopUpVelocity: number,
 	LedgeGrabSettleTime: number,
 	ShimmySpeed: number,
 }

@@ -44,7 +44,8 @@ local _grindRegrabReadyAt: number = 0
 local _isLedgeHanging: boolean = false
 local _isLedgeWindingUp: boolean = false
 local _ledgeWindupElapsed: number = 0
-local _ledgeWindupAction: "Hop" | "Mantle" = "Hop"
+local _ledgeWindupAction: "Hop" | "Mantle" | "SideHop" = "Hop"
+local _ledgeSideHopDir: number = 0
 local _ledgeSettleUntil: number = 0
 local _thrusterBlockedUntilSpaceRelease: boolean = false
 local _isMantling: boolean = false
@@ -52,6 +53,9 @@ local _ledgeWallNormal: Vector3 = Vector3.zAxis
 local _ledgeTopPos: Vector3 = Vector3.zero
 local _ledgeHangPos: Vector3 = Vector3.zero
 local _currentLedgePart: BasePart? = nil
+local _ignoreLedgePart: BasePart? = nil
+local _ignoreLedgeUntil: number = 0
+local _sideHopFlightUntil: number = 0
 local _ledgeWidthAxis: Vector3 = Vector3.xAxis
 local _ledgeHalfWidth: number = 2.0
 local _ledgeLateralT: number = 0
@@ -60,10 +64,6 @@ local _grabSnapStartPos: Vector3 = Vector3.zero
 local _grabSnapElapsed: number = 1
 local _shimmyVel: number = 0
 local _shimmyPhase: number = 0
-local _isSideHopping: boolean = false
-local _sideHopStartPos: Vector3 = Vector3.zero
-local _sideHopEndPos: Vector3 = Vector3.zero
-local _sideHopElapsed: number = 0
 local _ledgeJumpTriggerCount: number = 0
 local _ledgeJumpingUntil: number = 0
 local _debugShimmyOverride: number = 0
@@ -500,7 +500,6 @@ local function releaseLedge(cooldownSec: number)
 	end
 	_isLedgeHanging = false
 	_isLedgeWindingUp = false
-	_isSideHopping = false
 	_currentLedgePart = nil
 	_shimmyVel = 0
 	_ledgeWindupElapsed = 0
@@ -550,7 +549,6 @@ local function performLedgeHopUp(root: BasePart)
 
 	_isLedgeHanging = false
 	_isLedgeWindingUp = false
-	_isSideHopping = false
 	_currentLedgePart = nil
 	_shimmyVel = 0
 	_ledgeWindupElapsed = 0
@@ -576,17 +574,75 @@ local function performLedgeHopUp(root: BasePart)
 	root.AssemblyLinearVelocity = Vector3.new(0, upVel, 0) + (wallNormal * 0.8)
 end
 
-local function startLedgeJumpWindup(character: Model)
-	if not _isLedgeHanging or _isLedgeWindingUp or _isSideHopping then
+local function performLedgeSideHop(root: BasePart, sideDir: number)
+	local cfg = CombatConfig.Parkour
+	local now = os.clock()
+	local wallNormal = _ledgeWallNormal
+	local rightVec = (-wallNormal):Cross(Vector3.yAxis)
+	local lateralDir = if rightVec.Magnitude > 1e-3 then (rightVec.Unit * sideDir) else Vector3.xAxis
+
+	_ignoreLedgePart = _currentLedgePart
+	_ignoreLedgeUntil = now + 0.30
+	_sideHopFlightUntil = now + 0.45
+	_isLedgeHanging = false
+	_isLedgeWindingUp = false
+	_currentLedgePart = nil
+	_shimmyVel = 0
+	_ledgeWindupElapsed = 0
+	_minLedgeGrabY = nil
+	_parkourCooldownUntil = now + 0.08
+	_ledgeJumpTriggerCount += 1
+	_ledgeJumpingUntil = now + 0.45
+
+	local lp = Players.LocalPlayer
+	if lp then
+		lp:SetAttribute("IsLedgeHanging", false)
+		lp:SetAttribute("IsLedgeWindingUp", false)
+		lp:SetAttribute("LedgeShimmyDir", 0)
+		lp:SetAttribute("IsLedgeJumping", true)
+		lp:SetAttribute("LedgeJumpTrigger", _ledgeJumpTriggerCount)
+	end
+
+	-- Purely horizontal lateral hop along the wall tangent with minimal gravity-compensation bump
+	local launchPos = _ledgeHangPos + wallNormal * 0.20 + lateralDir * 0.35
+	root.CFrame = CFrame.lookAt(launchPos, launchPos - wallNormal)
+	root.AssemblyLinearVelocity = lateralDir * cfg.LedgeSideHopVelocity
+		+ Vector3.new(0, cfg.LedgeSideHopUpVelocity, 0)
+		+ (-wallNormal * 1.5)
+end
+
+local function getHeldLateralInput(): number
+	if _debugShimmyOverride ~= 0 then
+		return _debugShimmyOverride
+	end
+	local dir = 0
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+		dir += 1
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+		dir -= 1
+	end
+	return dir
+end
+
+local function startLedgeJumpWindup(character: Model, allowSideHop: boolean)
+	if not _isLedgeHanging or _isLedgeWindingUp then
 		return
 	end
 	if os.clock() < _ledgeSettleUntil then
 		return
 	end
+	local lateral = if allowSideHop then getHeldLateralInput() else 0
 	_isLedgeWindingUp = true
 	_ledgeWindupElapsed = 0
 	_shimmyVel = 0
-	_ledgeWindupAction = if canMantleAt(character, _ledgeTopPos, _ledgeWallNormal) then "Mantle" else "Hop"
+	if lateral ~= 0 then
+		_ledgeWindupAction = "SideHop"
+		_ledgeSideHopDir = lateral
+	else
+		_ledgeWindupAction = if canMantleAt(character, _ledgeTopPos, _ledgeWallNormal) then "Mantle" else "Hop"
+		_ledgeSideHopDir = 0
+	end
 	_thrusterBlockedUntilSpaceRelease = true
 	local lp = Players.LocalPlayer
 	if lp then
@@ -598,7 +654,6 @@ end
 local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 	_isLedgeHanging = false
 	_isLedgeWindingUp = false
-	_isSideHopping = false
 	_currentLedgePart = nil
 	_shimmyVel = 0
 	_ledgeWindupElapsed = 0
@@ -708,11 +763,13 @@ local function detectLedgeAt(
 	local parts = workspace:GetPartBoundsInBox(boxCf, Vector3.new(4.0, 4.5, 3.5), overlapParams)
 
 	local refPos = origin + Vector3.new(0, 1.8, 0)
+	local now = os.clock()
+	local ignorePart = if _ignoreLedgePart and now <= _ignoreLedgeUntil then _ignoreLedgePart else nil
 	local best: LedgeCandidate? = nil
 	local bestDist = math.huge
 
 	for _, part in parts do
-		if not CollectionService:HasTag(part, "ClimbLedge") then
+		if part == ignorePart or not CollectionService:HasTag(part, "ClimbLedge") then
 			continue
 		end
 		local topY = part.Position.Y + (part.Size.Y * 0.5)
@@ -748,7 +805,6 @@ local function applyGrabbedCandidate(cand: LedgeCandidate, root: BasePart, now: 
 	_grabSnapElapsed = 0
 	_shimmyVel = 0
 	_shimmyPhase = 0
-	_isSideHopping = false
 	_ledgeSettleUntil = now + CombatConfig.Parkour.LedgeGrabSettleTime
 end
 
@@ -804,42 +860,6 @@ local function tryManualLedgeGrab(): boolean
 	end
 	root.AssemblyLinearVelocity = Vector3.zero
 	return true
-end
-
-local function tryFindAdjacentSill(character: Model, sideDir: Vector3): LedgeCandidate?
-	local curPart = _currentLedgePart
-	if not curPart then
-		return nil
-	end
-	local overlapParams = OverlapParams.new()
-	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-	overlapParams.FilterDescendantsInstances = { character }
-
-	local searchCenter = _ledgeTopPos + sideDir * 2.6 - _ledgeWallNormal * 0.5
-	local boxCf = CFrame.lookAt(searchCenter, searchCenter - _ledgeWallNormal)
-	local parts = workspace:GetPartBoundsInBox(boxCf, Vector3.new(4.8, 3.0, 3.2), overlapParams)
-
-	local best: LedgeCandidate? = nil
-	local bestDist = math.huge
-	for _, part in parts do
-		if part == curPart or not CollectionService:HasTag(part, "ClimbLedge") then
-			continue
-		end
-		local topY = part.Position.Y + (part.Size.Y * 0.5)
-		if math.abs(topY - _ledgeTopPos.Y) > 1.8 then
-			continue
-		end
-		local probePos = _ledgeHangPos + sideDir * 3.0
-		local cand = computeLedgeFromPart(part, probePos, -_ledgeWallNormal, true)
-		if cand then
-			local d = (cand.TopPos - _ledgeTopPos).Magnitude
-			if d <= 5.0 and d < bestDist then
-				bestDist = d
-				best = cand
-			end
-		end
-	end
-	return best
 end
 
 local function stopTether(applyReleaseBoost: boolean)
@@ -980,8 +1000,11 @@ local function resetMovement()
 	_parkourCooldownUntil = 0
 	_minLedgeGrabY = nil
 	_minLedgeGrabUntil = 0
+	_ignoreLedgePart = nil
+	_ignoreLedgeUntil = 0
+	_sideHopFlightUntil = 0
 	_isLedgeWindingUp = false
-	_isSideHopping = false
+	_ledgeSideHopDir = 0
 	_currentLedgePart = nil
 	_shimmyVel = 0
 	_debugShimmyOverride = 0
@@ -1031,6 +1054,7 @@ local function tryWallJump()
 	local now = os.clock()
 	if _hasUsedWallJump or now - _lastWallJumpTime < cfg.WallJumpCooldown
 		or (_minLedgeGrabY ~= nil and now <= _minLedgeGrabUntil)
+		or now <= _sideHopFlightUntil
 		or _isTethering or _isGrinding or _isLedgeHanging or _isMantling or _isThunderDropping then
 		return
 	end
@@ -1126,25 +1150,13 @@ local function onTraversalHeartbeat(dt: number)
 	end
 
 	if _isLedgeHanging then
-		if _isSideHopping then
-			_sideHopElapsed += dt
-			local alpha = math.clamp(_sideHopElapsed / 0.16, 0, 1)
-			local smooth = alpha * alpha * (3 - 2 * alpha)
-			local pos = _sideHopStartPos:Lerp(_sideHopEndPos, smooth) + Vector3.new(0, math.sin(alpha * math.pi) * 0.45, 0)
-			root.CFrame = CFrame.lookAt(pos, pos - _ledgeWallNormal)
-			root.AssemblyLinearVelocity = Vector3.zero
-			if alpha >= 1 then
-				_isSideHopping = false
-				_grabSnapElapsed = 1
-			end
-			return
-		end
-
 		if _isLedgeWindingUp then
 			_ledgeWindupElapsed += dt
-			local windupDur = math.max(0.05, parkourCfg.LedgeJumpWindup)
+			local windupDur = if _ledgeWindupAction == "SideHop"
+				then math.max(0.05, parkourCfg.LedgeSideHopWindup)
+				else math.max(0.05, parkourCfg.LedgeJumpWindup)
 			local coilAlpha = math.clamp(_ledgeWindupElapsed / windupDur, 0, 1)
-			local coilDrop = math.sin(coilAlpha * math.pi * 0.5) * 0.42
+			local coilDrop = math.sin(coilAlpha * math.pi * 0.5) * (if _ledgeWindupAction == "SideHop" then 0.28 else 0.42)
 			local coilPos = _ledgeHangPos - Vector3.new(0, coilDrop, 0)
 			root.CFrame = CFrame.lookAt(coilPos, coilPos - _ledgeWallNormal)
 			root.AssemblyLinearVelocity = Vector3.zero
@@ -1154,7 +1166,9 @@ local function onTraversalHeartbeat(dt: number)
 				if lp then
 					lp:SetAttribute("IsLedgeWindingUp", false)
 				end
-				if _ledgeWindupAction == "Mantle" then
+				if _ledgeWindupAction == "SideHop" then
+					performLedgeSideHop(root, _ledgeSideHopDir)
+				elseif _ledgeWindupAction == "Mantle" then
 					startMantle(character, humanoid, root)
 				else
 					performLedgeHopUp(root)
@@ -1169,21 +1183,12 @@ local function onTraversalHeartbeat(dt: number)
 		end
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then
 			if os.clock() >= _ledgeSettleUntil and canMantleAt(character, _ledgeTopPos, _ledgeWallNormal) then
-				startLedgeJumpWindup(character)
+				startLedgeJumpWindup(character, false)
 				return
 			end
 		end
 
-		local shimmyInput = _debugShimmyOverride
-		if shimmyInput == 0 then
-			if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-				shimmyInput += 1
-			end
-			if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-				shimmyInput -= 1
-			end
-		end
-
+		local shimmyInput = getHeldLateralInput()
 		local targetVel = shimmyInput * parkourCfg.ShimmySpeed
 		local rate = if shimmyInput ~= 0 then 18 else 22
 		_shimmyVel += (targetVel - _shimmyVel) * (1 - math.exp(-rate * dt))
@@ -1209,24 +1214,13 @@ local function onTraversalHeartbeat(dt: number)
 				local maxT = _ledgeHalfWidth - margin
 				local nextT = _ledgeLateralT + deltaAlong
 
-				if math.abs(nextT) > maxT and shimmyInput ~= 0 then
-					-- Try smooth sideways hop to an adjacent ClimbLedge within ~4.5 studs laterally
-					local sideDir = rightVec * shimmyInput
-					local adj = tryFindAdjacentSill(character, sideDir)
-					if adj then
-						_sideHopStartPos = root.Position
-						_sideHopEndPos = adj.HangPos
-						_sideHopElapsed = 0
-						_isSideHopping = true
-						applyGrabbedCandidate(adj, root, os.clock())
-						_isSideHopping = true
-						return
-					end
+				-- Strictly clamp to the current sill's left/right edges (no automatic gap-hopping)
+				if math.abs(nextT) > maxT then
 					nextT = math.clamp(nextT, -maxT, maxT)
 					_shimmyVel = 0
 				end
 
-				_ledgeLateralT = math.clamp(nextT, -maxT, maxT)
+				_ledgeLateralT = nextT
 				local part = _currentLedgePart
 				local topY = part.Position.Y + (part.Size.Y * 0.5)
 				_ledgeTopPos = Vector3.new(part.Position.X, topY, part.Position.Z)
@@ -1455,7 +1449,7 @@ local function handleSpacePressed()
 		local lp = Players.LocalPlayer
 		local char = if lp then lp.Character else nil
 		if char then
-			startLedgeJumpWindup(char)
+			startLedgeJumpWindup(char, true)
 		end
 		return
 	end
