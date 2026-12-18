@@ -487,6 +487,29 @@ local function applyAbsoluteThrustersToRig(rig: JointRig, weight: number)
 	end
 end
 
+local function applyAbsolutePoleRidePose(rig: JointRig, now: number)
+	local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
+	local tremor = math.sin(now * 46) * math.rad(3.5)
+	if rig.IsR15 then
+		-- Matches reference pole2.png: right arm reaching high up the conduit, left arm braced out wide, left knee tucked up
+		applyEntryAbsolute(rig.RightShoulder, CFrame.Angles(math.rad(148) + tremor, 0, math.rad(14)), 1, isThrottled)
+		applyEntryAbsolute(rig.RightElbow, CFrame.Angles(math.rad(22), 0, 0), 1, isThrottled)
+		applyEntryAbsolute(rig.LeftShoulder, CFrame.Angles(math.rad(96) - tremor, 0, math.rad(-32)), 1, isThrottled)
+		applyEntryAbsolute(rig.LeftElbow, CFrame.Angles(math.rad(38), 0, 0), 1, isThrottled)
+		applyEntryAbsolute(rig.TorsoJoint, CFrame.Angles(math.rad(10), math.rad(-10), 0), 1, isThrottled)
+		applyEntryAbsolute(rig.Neck, CFrame.Angles(math.rad(-14), 0, 0), 1, isThrottled)
+		applyEntryAbsolute(rig.LeftHip, CFrame.Angles(math.rad(54), 0, math.rad(-8)), 1, isThrottled)
+		applyEntryAbsolute(rig.LeftKnee, CFrame.Angles(math.rad(-76), 0, 0), 1, isThrottled)
+		applyEntryAbsolute(rig.RightHip, CFrame.Angles(math.rad(-14), 0, math.rad(6)), 1, isThrottled)
+		applyEntryAbsolute(rig.RightKnee, CFrame.Angles(math.rad(-12), 0, 0), 1, isThrottled)
+	else
+		applyEntryAbsolute(rig.RightShoulder, CFrame.Angles(0, 0, math.rad(148)), 1, isThrottled)
+		applyEntryAbsolute(rig.LeftShoulder, CFrame.Angles(0, 0, math.rad(-96)), 1, isThrottled)
+		applyEntryAbsolute(rig.LeftHip, CFrame.Angles(0, 0, math.rad(42)), 1, isThrottled)
+		applyEntryAbsolute(rig.RightHip, CFrame.Angles(0, 0, math.rad(-14)), 1, isThrottled)
+	end
+end
+
 local function applyAbsoluteLedgePose(rig: JointRig, isMantling: boolean, isWindingUp: boolean)
 	local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
 	if rig.IsR15 then
@@ -1050,6 +1073,15 @@ local function onPreSimulation(dt: number)
 			if (now - state.ActionStart) >= state.ActionDuration then
 				state.Action = "None"
 			end
+		end
+
+		if isLocal and localPlayer and localPlayer:GetAttribute("IsPoleRiding") == true then
+			stopParkourTracks(character, nil, 0.08)
+			applyAbsolutePoleRidePose(rig, now)
+			if character:GetAttribute("CombatAnimPose") ~= "PoleRide" then
+				character:SetAttribute("CombatAnimPose", "PoleRide")
+			end
+			continue
 		end
 
 		if isLocal and localPlayer and (localPlayer:GetAttribute("IsLedgeHanging") == true or localPlayer:GetAttribute("IsMantling") == true) then

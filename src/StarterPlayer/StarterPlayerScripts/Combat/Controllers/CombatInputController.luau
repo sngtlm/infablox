@@ -81,6 +81,17 @@ local _mantleElapsed: number = 0
 local _isTethering: boolean = false
 local _tetherTarget: Vector3 = Vector3.zero
 local _tetherElapsed: number = 0
+local _isPoleRiding: boolean = false
+local _activeRidePole: BasePart? = nil
+local _poleBotPos: Vector3 = Vector3.zero
+local _poleTopPos: Vector3 = Vector3.zero
+local _poleLaunchPos: Vector3 = Vector3.zero
+local _poleOutwardNormal: Vector3 = Vector3.zAxis
+local _poleRideY: number = 0
+local _poleRideSpeed: number = 0
+local _poleRegrabReadyAt: number = 0
+local _poleLaunchingUntil: number = 0
+local _poleLaunchTriggerCount: number = 0
 
 local function getAimDirection(): Vector3?
 	local camera = workspace.CurrentCamera
@@ -862,6 +873,161 @@ local function tryManualLedgeGrab(): boolean
 	return true
 end
 
+local function stopPoleRide(exitVelocity: Vector3?, launchPos: Vector3?)
+	if not _isPoleRiding then
+		return
+	end
+	_isPoleRiding = false
+	_activeRidePole = nil
+	_poleRideSpeed = 0
+	_poleRegrabReadyAt = os.clock() + CombatConfig.PoleRide.RegrabCooldown
+
+	local lp = Players.LocalPlayer
+	if lp then
+		lp:SetAttribute("IsPoleRiding", false)
+		lp:SetAttribute("PoleRideProgress", 0)
+		if launchPos then
+			_poleLaunchTriggerCount += 1
+			_poleLaunchingUntil = os.clock() + 0.65
+			lp:SetAttribute("IsPoleLaunching", true)
+			lp:SetAttribute("PoleLaunchTrigger", _poleLaunchTriggerCount)
+		end
+		local char = lp.Character
+		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if exitVelocity and root and root:IsA("BasePart") then
+			if launchPos then
+				root.CFrame = CFrame.lookAt(launchPos, launchPos - _poleOutwardNormal)
+			end
+			root.AssemblyLinearVelocity = exitVelocity
+		end
+	end
+	CombatVfxController.StopPoleRide(launchPos)
+	CombatSfxController.StopPoleRide(launchPos)
+end
+
+type PoleCandidate = {
+	Shaft: BasePart,
+	BottomPos: Vector3,
+	TopPos: Vector3,
+	LaunchPos: Vector3,
+	OutwardNormal: Vector3,
+	Dist: number,
+}
+
+local function findNearbyRidePole(root: BasePart, maxRadius: number): PoleCandidate?
+	local cfg = CombatConfig.PoleRide
+	local best: PoleCandidate? = nil
+	local bestDist = maxRadius
+
+	for _, inst in CollectionService:GetTagged(cfg.Tag) do
+		if not inst:IsA("BasePart") or not inst:IsDescendantOf(workspace) then
+			continue
+		end
+		local botAtt = inst:FindFirstChild("PoleBottom", true)
+		local topAtt = inst:FindFirstChild("PoleTop", true)
+		local launchAtt = inst:FindFirstChild("LaunchPoint", true)
+		if not (botAtt and botAtt:IsA("Attachment") and topAtt and topAtt:IsA("Attachment")) then
+			continue
+		end
+
+		local botPos = botAtt.WorldPosition
+		local topPos = topAtt.WorldPosition
+		local launchPos = if launchAtt and launchAtt:IsA("Attachment") then launchAtt.WorldPosition else (topPos + Vector3.new(0, 1.2, 0))
+		if root.Position.Y < (botPos.Y - 3.5) or root.Position.Y > (topPos.Y - 1.5) then
+			continue
+		end
+
+		local horizDist = Vector3.new(root.Position.X - botPos.X, 0, root.Position.Z - botPos.Z).Magnitude
+		if horizDist <= bestDist then
+			local outward = Vector3.zAxis
+			if launchAtt and launchAtt:IsA("Attachment") then
+				local lLook = launchAtt.WorldCFrame.LookVector
+				local flat = Vector3.new(lLook.X, 0, lLook.Z)
+				if flat.Magnitude > 1e-3 then
+					outward = flat.Unit
+				end
+			else
+				local rel = Vector3.new(root.Position.X - botPos.X, 0, root.Position.Z - botPos.Z)
+				if rel.Magnitude > 1e-3 then
+					outward = rel.Unit
+				end
+			end
+
+			bestDist = horizDist
+			best = {
+				Shaft = inst,
+				BottomPos = botPos,
+				TopPos = topPos,
+				LaunchPos = launchPos,
+				OutwardNormal = outward,
+				Dist = horizDist,
+			}
+		end
+	end
+
+	return best
+end
+
+local function tryLatchRidePole(maxRadiusOverride: number?): boolean
+	if _isPoleRiding or _isLedgeHanging or _isMantling or _isGrinding or _isTethering or _isThunderDropping then
+		return false
+	end
+	local now = os.clock()
+	if now < _poleRegrabReadyAt then
+		return false
+	end
+
+	local lp = Players.LocalPlayer
+	local character = if lp then lp.Character else nil
+	if not character or (lp and lp:GetAttribute("IsDraining") == true) then
+		return false
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or humanoid.FloorMaterial ~= Enum.Material.Air then
+		return false
+	end
+	if not root or not root:IsA("BasePart") or root.Anchored then
+		return false
+	end
+
+	local cfg = CombatConfig.PoleRide
+	local cand = findNearbyRidePole(root, maxRadiusOverride or cfg.DetectRadius)
+	if not cand then
+		return false
+	end
+
+	stopThrusters(true)
+	_hasUsedWallJump = false
+	_minLedgeGrabY = nil
+	_isPoleRiding = true
+	_activeRidePole = cand.Shaft
+	_poleBotPos = cand.BottomPos
+	_poleTopPos = cand.TopPos
+	_poleLaunchPos = cand.LaunchPos
+	_poleOutwardNormal = cand.OutwardNormal
+	_poleRideY = math.clamp(root.Position.Y, cand.BottomPos.Y, cand.TopPos.Y - 1.0)
+	_poleRideSpeed = cfg.PoleRideStartSpeed
+	_thrusterBlockedUntilSpaceRelease = true
+	_thrusterElapsed = 0
+	_thrusterExhausted = false
+
+	if lp then
+		lp:SetAttribute("IsPoleRiding", true)
+		lp:SetAttribute("IsPoleLaunching", false)
+		lp:SetAttribute("PoleRideProgress", math.clamp((_poleRideY - cand.BottomPos.Y) / math.max(1, cand.TopPos.Y - cand.BottomPos.Y), 0, 1))
+	end
+
+	local ridePos = Vector3.new(cand.BottomPos.X, _poleRideY, cand.BottomPos.Z) + cand.OutwardNormal * cfg.RideOffset
+	root.CFrame = CFrame.lookAt(ridePos, ridePos - cand.OutwardNormal)
+	root.AssemblyLinearVelocity = Vector3.zero
+
+	CombatVfxController.StartPoleRide(character, cand.Shaft)
+	CombatSfxController.StartPoleRide(character)
+	return true
+end
+
 local function stopTether(applyReleaseBoost: boolean)
 	if not _isTethering then
 		return
@@ -930,6 +1096,7 @@ local function trySendLightningTether()
 
 	stopThrusters(true)
 	stopGrinding(nil, true)
+	stopPoleRide(nil, nil)
 	releaseLedge(0.25)
 
 	_lastTetherTime = now
@@ -964,7 +1131,7 @@ local function updateMovement(player: Player, character: Model, humanoid: Humano
 	local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 	local sprint = shift and moving and not backward and gameplayFocused() and not aiming and not staggered
 		and not player:GetAttribute("IsDraining") and not UserInputService:IsKeyDown(Enum.KeyCode.E)
-		and not (_isGrinding or _isLedgeHanging or _isMantling or _isTethering or _isThunderDropping)
+		and not (_isGrinding or _isLedgeHanging or _isMantling or _isTethering or _isThunderDropping or _isPoleRiding)
 	if player:GetAttribute("IsSprinting") ~= sprint then
 		player:SetAttribute("IsSprinting", sprint)
 	end
@@ -1016,7 +1183,13 @@ local function resetMovement()
 	_thrusterElapsed, _thrusterExhausted = 0, false
 	stopThrusters(false)
 	stopGrinding(nil, false)
+	stopPoleRide(nil, nil)
 	stopTether(false)
+	_poleRegrabReadyAt = 0
+	_poleLaunchingUntil = 0
+	player:SetAttribute("IsPoleRiding", false)
+	player:SetAttribute("IsPoleLaunching", false)
+	player:SetAttribute("PoleRideProgress", 0)
 	player:SetAttribute("IsLedgeHanging", false)
 	player:SetAttribute("IsLedgeWindingUp", false)
 	player:SetAttribute("IsLedgeJumping", false)
@@ -1055,7 +1228,7 @@ local function tryWallJump()
 	if _hasUsedWallJump or now - _lastWallJumpTime < cfg.WallJumpCooldown
 		or (_minLedgeGrabY ~= nil and now <= _minLedgeGrabUntil)
 		or now <= _sideHopFlightUntil
-		or _isTethering or _isGrinding or _isLedgeHanging or _isMantling or _isThunderDropping then
+		or _isTethering or _isGrinding or _isLedgeHanging or _isMantling or _isThunderDropping or _isPoleRiding then
 		return
 	end
 	local player = Players.LocalPlayer
@@ -1119,6 +1292,37 @@ local function onTraversalHeartbeat(dt: number)
 	end
 
 	local parkourCfg = CombatConfig.Parkour
+	if _isPoleRiding then
+		local pole = _activeRidePole
+		if not pole or not pole.Parent then
+			stopPoleRide(nil, nil)
+			return
+		end
+		local poleCfg = CombatConfig.PoleRide
+		_poleRideSpeed = math.min(poleCfg.PoleRideSpeed, _poleRideSpeed + poleCfg.PoleRideAccel * dt)
+		_poleRideY += _poleRideSpeed * dt
+
+		local span = math.max(1, _poleTopPos.Y - _poleBotPos.Y)
+		local progress = math.clamp((_poleRideY - _poleBotPos.Y) / span, 0, 1)
+		if lp then
+			lp:SetAttribute("PoleRideProgress", progress)
+		end
+
+		if _poleRideY >= _poleTopPos.Y then
+			-- Vault cleanly over the 43-stud rooftop parapet onto the roof (or outward if holding S)
+			local launchHorizDir = if UserInputService:IsKeyDown(Enum.KeyCode.S) then _poleOutwardNormal else -_poleOutwardNormal
+			local launchVel = launchHorizDir * poleCfg.PoleLaunchForwardVelocity
+				+ Vector3.new(0, poleCfg.PoleLaunchUpVelocity, 0)
+			stopPoleRide(launchVel, _poleLaunchPos)
+			return
+		end
+
+		local ridePos = Vector3.new(_poleBotPos.X, _poleRideY, _poleBotPos.Z) + _poleOutwardNormal * poleCfg.RideOffset
+		root.CFrame = CFrame.lookAt(ridePos, ridePos - _poleOutwardNormal)
+		root.AssemblyLinearVelocity = Vector3.zero
+		return
+	end
+
 	if _isTethering then
 		local tetherCfg = CombatConfig.LightningTether
 		_tetherElapsed += dt
@@ -1371,10 +1575,21 @@ local function onTraversalHeartbeat(dt: number)
 
 	-- Gentle inward pull during an upward ledge-hop once above the old ledge lip (no auto-grab)
 	local now = os.clock()
+	if _poleLaunchingUntil > 0 and now > _poleLaunchingUntil then
+		_poleLaunchingUntil = 0
+		if lp then
+			lp:SetAttribute("IsPoleLaunching", false)
+		end
+	end
 	if _ledgeJumpingUntil > 0 and now > _ledgeJumpingUntil then
 		_ledgeJumpingUntil = 0
 		if lp then
 			lp:SetAttribute("IsLedgeJumping", false)
+		end
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) and not _minLedgeGrabY and now > _sideHopFlightUntil then
+		if tryLatchRidePole(2.6) then
+			return
 		end
 	end
 	if _minLedgeGrabY then
@@ -1445,6 +1660,18 @@ local function handleSpacePressed()
 		stopTether(true)
 		return
 	end
+	if _isPoleRiding then
+		local poleCfg = CombatConfig.PoleRide
+		local rightVec = (-_poleOutwardNormal):Cross(Vector3.yAxis)
+		local lateral = getHeldLateralInput()
+		local pushDir = _poleOutwardNormal
+		if lateral ~= 0 and rightVec.Magnitude > 1e-3 then
+			pushDir = (_poleOutwardNormal * 0.65 + rightVec.Unit * (lateral * 0.85)).Unit
+		end
+		local exitVel = pushDir * poleCfg.KickoffPushVelocity + Vector3.new(0, poleCfg.KickoffUpVelocity, 0)
+		stopPoleRide(exitVel, nil)
+		return
+	end
 	if _isLedgeHanging then
 		local lp = Players.LocalPlayer
 		local char = if lp then lp.Character else nil
@@ -1461,6 +1688,9 @@ local function handleSpacePressed()
 		return
 	end
 	if tryManualLedgeGrab() then
+		return
+	end
+	if tryLatchRidePole() then
 		return
 	end
 	tryWallJump()

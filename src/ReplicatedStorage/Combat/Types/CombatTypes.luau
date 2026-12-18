@@ -296,6 +296,21 @@ export type ParkourConfig = {
 	ShimmySpeed: number,
 }
 
+export type PoleRideConfig = {
+	Tag: string,
+	GlowTag: string,
+	DetectRadius: number,
+	RideOffset: number,
+	PoleRideStartSpeed: number,
+	PoleRideSpeed: number,
+	PoleRideAccel: number,
+	PoleLaunchUpVelocity: number,
+	PoleLaunchForwardVelocity: number,
+	KickoffUpVelocity: number,
+	KickoffPushVelocity: number,
+	RegrabCooldown: number,
+}
+
 export type KineticPulseConfig = {
 	EnergyCost: number,
 	Cooldown: number,
@@ -401,6 +416,8 @@ export type AudioConfig = {
 	ShardCollect: SoundSpec,
 	RadarPulse: SoundSpec,
 	TetherFire: SoundSpec,
+	PoleRideLoop: SoundSpec,
+	PoleLaunch: SoundSpec,
 }
 
 export type AnimationsConfig = {
@@ -473,6 +490,7 @@ export type CombatConfigType = {
 	Movement: MovementConfig,
 	Camera: CameraConfig,
 	Parkour: ParkourConfig,
+	PoleRide: PoleRideConfig,
 	KineticPulse: KineticPulseConfig,
 	BlastShard: BlastShardConfig,
 	RadarPulse: RadarPulseConfig,

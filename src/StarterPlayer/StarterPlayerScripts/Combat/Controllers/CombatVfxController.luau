@@ -2170,6 +2170,212 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 	end
 end
 
+local _activePoleRideCleanup: (() -> ())? = nil
+local _activeRidePoleModel: Instance? = nil
+
+function CombatVfxController.StopPoleRide(launchPos: Vector3?)
+	if _activePoleRideCleanup then
+		local fn = _activePoleRideCleanup
+		_activePoleRideCleanup = nil
+		_activeRidePoleModel = nil
+		fn()
+	end
+	if not launchPos then
+		return
+	end
+
+	local palette = getPalette(getLocalKarmaAlignment())
+	local parentContainer: Instance = workspace.CurrentCamera or workspace
+	local folder = Instance.new("Folder")
+	folder.Name = "PoleLaunchBurstVfx"
+	folder.Parent = parentContainer
+
+	local burst = createVfxPart("PoleLaunchFlash", Vector3.new(2.4, 2.4, 2.4), CFrame.new(launchPos), palette.Core, folder)
+	burst.Shape = Enum.PartType.Ball
+	burst.Transparency = 0.05
+
+	local ring = createVfxPart(
+		"PoleLaunchRing",
+		Vector3.new(0.24, 2.2, 2.2),
+		CFrame.new(launchPos) * CFrame.Angles(0, 0, math.rad(90)),
+		palette.Primary,
+		folder
+	)
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Transparency = 0.12
+
+	local light = Instance.new("PointLight")
+	light.Color = palette.Light
+	light.Brightness = 8
+	light.Range = 22
+	light.Parent = burst
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Color = ColorSequence.new(palette.Core, palette.Primary)
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.55),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	sparks.Lifetime = NumberRange.new(0.22, 0.42)
+	sparks.Speed = NumberRange.new(22, 46)
+	sparks.EmissionDirection = Enum.NormalId.Top
+	sparks.SpreadAngle = Vector2.new(38, 38)
+	sparks.Drag = 2.5
+	sparks.Rate = 0
+	sparks.Parent = burst
+	sparks:Emit(28)
+
+	local tw = TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(burst, tw, { Size = Vector3.new(0.2, 0.2, 0.2), Transparency = 1 }):Play()
+	TweenService:Create(ring, tw, { Size = Vector3.new(0.08, 12, 12), Transparency = 1 }):Play()
+	TweenService:Create(light, tw, { Brightness = 0 }):Play()
+
+	-- Short launch trail on character root
+	local lp = Players.LocalPlayer
+	local char = if lp then lp.Character else nil
+	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		local t0 = Instance.new("Attachment")
+		t0.Position = Vector3.new(0, 1.4, 0)
+		t0.Parent = root
+		local t1 = Instance.new("Attachment")
+		t1.Position = Vector3.new(0, -1.4, 0)
+		t1.Parent = root
+		local trail = Instance.new("Trail")
+		trail.Name = "PoleLaunchTrail"
+		trail.Attachment0 = t0
+		trail.Attachment1 = t1
+		trail.Color = ColorSequence.new(palette.Core, palette.Primary)
+		trail.LightEmission = 1
+		trail.LightInfluence = 0
+		trail.Lifetime = 0.28
+		trail.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		trail.Parent = root
+
+		task.delay(0.45, function()
+			if trail.Parent then trail:Destroy() end
+			if t0.Parent then t0:Destroy() end
+			if t1.Parent then t1:Destroy() end
+		end)
+	end
+
+	task.delay(0.50, function()
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end)
+end
+
+function CombatVfxController.StartPoleRide(character: Model, poleShaft: BasePart)
+	CombatVfxController.StopPoleRide(nil)
+	local palette = getPalette(getLocalKarmaAlignment())
+	local created: { Instance } = {}
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+
+	_activeRidePoleModel = poleShaft.Parent and poleShaft.Parent.Parent or poleShaft
+
+	local limbNames = { "RightHand", "LeftHand", "RightFoot", "LeftFoot", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
+	local limbAtts: { Attachment } = {}
+	for _, name in limbNames do
+		local limb = character:FindFirstChild(name)
+		if limb and limb:IsA("BasePart") then
+			local att = Instance.new("Attachment")
+			att.Name = "PoleSurgeAtt_" .. name
+			att.Parent = limb
+			table.insert(created, att)
+			table.insert(limbAtts, att)
+
+			local light = Instance.new("PointLight")
+			light.Color = palette.Light
+			light.Brightness = 3.2
+			light.Range = 10
+			light.Parent = att
+			table.insert(created, light)
+
+			local sparks = Instance.new("ParticleEmitter")
+			sparks.Color = ColorSequence.new(palette.Core, palette.Primary)
+			sparks.LightEmission = 1
+			sparks.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.42),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			sparks.Lifetime = NumberRange.new(0.10, 0.22)
+			sparks.Speed = NumberRange.new(10, 22)
+			sparks.SpreadAngle = Vector2.new(180, 180)
+			sparks.Rate = 40
+			sparks.Parent = att
+			table.insert(created, sparks)
+		end
+	end
+
+	-- Crackling electric arcs shooting up the conduit ahead of Cole & wrapping around him
+	local topAtt = poleShaft:FindFirstChild("PoleTop", true)
+	local botAtt = poleShaft:FindFirstChild("PoleBottom", true)
+	local rootAtt = Instance.new("Attachment")
+	rootAtt.Name = "PoleRideRootAtt"
+	rootAtt.Parent = root
+	table.insert(created, rootAtt)
+
+	local beams: { Beam } = {}
+	local function addSurgeBeam(a0: Attachment, a1: Attachment, w0: number, w1: number)
+		local b = Instance.new("Beam")
+		b.Attachment0 = a0
+		b.Attachment1 = a1
+		b.Color = ColorSequence.new(palette.Core, palette.Primary)
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.FaceCamera = true
+		b.Segments = 12
+		b.Width0 = w0
+		b.Width1 = w1
+		b.Parent = root
+		table.insert(created, b)
+		table.insert(beams, b)
+	end
+
+	if topAtt and topAtt:IsA("Attachment") then
+		addSurgeBeam(rootAtt, topAtt, 0.36, 0.14)
+	end
+	if botAtt and botAtt:IsA("Attachment") then
+		addSurgeBeam(botAtt, rootAtt, 0.14, 0.34)
+	end
+	if #limbAtts >= 2 then
+		addSurgeBeam(limbAtts[1], limbAtts[2], 0.24, 0.24)
+	end
+
+	local conn: RBXScriptConnection? = nil
+	conn = RunService.RenderStepped:Connect(function()
+		if not root.Parent then
+			CombatVfxController.StopPoleRide(nil)
+			return
+		end
+		for _, b in beams do
+			b.CurveSize0 = _rng:NextNumber(-2.2, 2.2)
+			b.CurveSize1 = _rng:NextNumber(-2.2, 2.2)
+		end
+	end)
+
+	_activePoleRideCleanup = function()
+		if conn then
+			conn:Disconnect()
+			conn = nil
+		end
+		for _, inst in created do
+			if inst.Parent then
+				inst:Destroy()
+			end
+		end
+	end
+end
+
 function CombatVfxController.Start(stateSyncRemote: RemoteEvent, vfxBroadcastRemote: RemoteEvent)
 	task.spawn(Meshes.Preload)
 	table.insert(_connections, stateSyncRemote.OnClientEvent:Connect(onStateSync))
@@ -2209,12 +2415,30 @@ function CombatVfxController.Start(stateSyncRemote: RemoteEvent, vfxBroadcastRem
 					end
 				end
 			end
+
+			-- Karma-synced PoleKarmaGlow tinting & active ride pulse
+			local polePalette = getPalette(getLocalKarmaAlignment())
+			local ridePulse = 0.5 + 0.5 * math.sin(now * 16)
+			for _, glowInst in CollectionService:GetTagged(CombatConfig.PoleRide.GlowTag) do
+				if glowInst:IsA("BasePart") and glowInst:IsDescendantOf(workspace) then
+					local isRidingThisPole = _activeRidePoleModel ~= nil and glowInst:IsDescendantOf(_activeRidePoleModel)
+					glowInst.Color = if isRidingThisPole
+						then polePalette.Primary:Lerp(polePalette.Core, 0.35 + ridePulse * 0.45)
+						else polePalette.Primary
+					local light = glowInst:FindFirstChildOfClass("PointLight")
+					if light then
+						light.Color = polePalette.Light
+						light.Brightness = if isRidingThisPole then (3.5 + ridePulse * 2.5) else 1.8
+					end
+				end
+			end
 		end)
 	)
 	stateSyncRemote:FireServer()
 end
 
 function CombatVfxController.Stop()
+	CombatVfxController.StopPoleRide(nil)
 	for _, connection in _connections do
 		connection:Disconnect()
 	end

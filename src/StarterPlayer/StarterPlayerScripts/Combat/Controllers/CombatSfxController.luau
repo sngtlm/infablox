@@ -864,6 +864,71 @@ local function preloadAudioAssets()
 	end
 end
 
+local _poleRidePrimary: Sound? = nil
+local _poleRideSecondary: Sound? = nil
+local _poleRideConn: RBXScriptConnection? = nil
+
+function CombatSfxController.StopPoleRide(launchPos: Vector3?)
+	if _poleRideConn then
+		_poleRideConn:Disconnect()
+		_poleRideConn = nil
+	end
+	if _poleRidePrimary then
+		_poleRidePrimary:Stop()
+		_poleRidePrimary:Destroy()
+		_poleRidePrimary = nil
+	end
+	if _poleRideSecondary then
+		_poleRideSecondary:Stop()
+		_poleRideSecondary:Destroy()
+		_poleRideSecondary = nil
+	end
+	if launchPos then
+		local lp = Players.LocalPlayer
+		if lp then
+			playOneShot(CombatConfig.Audio.PoleLaunch, "PoleLaunch", lp.UserId, nil, launchPos)
+		end
+	end
+end
+
+function CombatSfxController.StartPoleRide(character: Model)
+	CombatSfxController.StopPoleRide(nil)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local spec = CombatConfig.Audio.PoleRideLoop
+	local primary = Instance.new("Sound")
+	primary.Name = "Sfx_PoleRideLoop"
+	configureLayerSound(primary, spec.SoundId, spec.Volume, spec.BasePitch, spec.RollOffMaxDistance, true, spec.Eq, nil)
+	primary.Parent = root
+	primary:Play()
+	_poleRidePrimary = primary
+
+	if spec.SecondaryLayer and spec.SecondaryLayer.SoundId ~= "" then
+		local secSpec = spec.SecondaryLayer
+		local sec = Instance.new("Sound")
+		sec.Name = "Sfx_PoleRideLoop_Arc"
+		configureLayerSound(sec, secSpec.SoundId, secSpec.Volume, secSpec.BasePitch, spec.RollOffMaxDistance, true, secSpec.Eq, nil)
+		sec.Parent = root
+		sec:Play()
+		_poleRideSecondary = sec
+	end
+
+	_poleRideConn = RunService.RenderStepped:Connect(function()
+		local lp = Players.LocalPlayer
+		local progress = if lp and type(lp:GetAttribute("PoleRideProgress")) == "number"
+			then (lp:GetAttribute("PoleRideProgress") :: number)
+			else 0
+		if _poleRidePrimary and _poleRidePrimary.Parent then
+			_poleRidePrimary.PlaybackSpeed = 0.85 + progress * 0.70
+		end
+		if _poleRideSecondary and _poleRideSecondary.Parent then
+			_poleRideSecondary.PlaybackSpeed = 1.05 + progress * 0.45
+		end
+	end)
+end
+
 function CombatSfxController.PlayWallJump(position: Vector3)
 	playOneShot(CombatConfig.Audio.WallJump, "WallJump", Players.LocalPlayer.UserId, nil, position)
 end
@@ -898,6 +963,7 @@ function CombatSfxController.Start(vfxRemote: RemoteEvent, stateSyncRemote: Remo
 end
 
 function CombatSfxController.Stop()
+	CombatSfxController.StopPoleRide(nil)
 	for _, conn in _connections do
 		conn:Disconnect()
 	end

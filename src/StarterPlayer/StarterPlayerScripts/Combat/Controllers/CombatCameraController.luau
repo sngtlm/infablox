@@ -26,6 +26,7 @@ local _shakeDuration = 0
 local _shakeElapsed = 0
 local _lastParkourRootY: number? = nil
 local _parkourVertLag: number = 0
+local _lastPoleLaunchTrigger: number = 0
 local _rng = Random.new()
 
 local function getCharacterParts(): (Humanoid?, BasePart?)
@@ -106,8 +107,15 @@ local function onRenderStep(dt: number)
 
 	local player = Players.LocalPlayer
 	local locked = _windowFocused and not menuOpen
+	local poleRiding = player:GetAttribute("IsPoleRiding") == true
+	local poleLaunching = player:GetAttribute("IsPoleLaunching") == true
+	local poleTrigger = player:GetAttribute("PoleLaunchTrigger")
+	if type(poleTrigger) == "number" and poleTrigger ~= _lastPoleLaunchTrigger then
+		_lastPoleLaunchTrigger = poleTrigger
+		CombatCameraController.AddShake(0.24, 0.14)
+	end
 	local traversal = player:GetAttribute("IsGrinding") or player:GetAttribute("IsLedgeHanging")
-		or player:GetAttribute("IsMantling")
+		or player:GetAttribute("IsMantling") or poleRiding
 	local draining = _isDraining or player:GetAttribute("IsDraining") == true
 	local sprint = locked and player:GetAttribute("IsSprinting") == true
 	local targetFov, targetOffset = CAMERA.DefaultFov, CAMERA.DefaultOffset
@@ -117,6 +125,9 @@ local function onRenderStep(dt: number)
 		targetFov, targetOffset = CAMERA.AimFov, CAMERA.AimOffset
 	elseif sprint then
 		targetFov, targetOffset = CAMERA.SprintFov, CAMERA.SprintOffset
+	end
+	if poleRiding then
+		targetFov = CAMERA.DefaultFov + 6
 	end
 	local kick = player:GetAttribute("LastWallJumpTime")
 	if typeof(kick) == "number" and locked and not (draining or _isAiming or traversal) then
@@ -149,6 +160,8 @@ local function onRenderStep(dt: number)
 		local isParkourClimbing = player:GetAttribute("IsLedgeHanging") == true
 			or player:GetAttribute("IsMantling") == true
 			or player:GetAttribute("IsLedgeJumping") == true
+			or poleRiding
+			or poleLaunching
 		if isParkourClimbing and rootPart then
 			local curY = rootPart.Position.Y
 			if _lastParkourRootY then
