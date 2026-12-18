@@ -1,6 +1,6 @@
 # InfaBlox Space Station — Master Style Bible & Modular Asset Standards
 
-This document defines the canonical architectural language, modular snap grid, shared PBR material system, pivot/export conventions, and hard-surface quality standards for the **InfaBlox Orbital Space Station** environment asset library. All future packs (Packs 2–7) **must** adhere to these exact datum lines, material names, and pivot rules so every asset snaps seamlessly with Pack 1.
+This document defines the canonical architectural language, modular snap grid, shared PBR material system, pivot/export conventions, and hard-surface quality standards for the **InfaBlox Orbital Space Station** environment asset library. All future packs (Packs 3–7) **must** adhere to these exact datum lines, material names, clearance rules, and pivot conventions so every asset snaps seamlessly with Packs 1 & 2.
 
 ---
 
@@ -115,3 +115,43 @@ All assets share these exact 8 named Blender materials. Do not rename or duplica
 
 ### Modular Trim & Height Alignment Beauty Check (`W01 Standard` + `W01 Damaged` + `W04` + `W08`)
 ![Pack 1 Alignment Beauty Check](pack1_architecture/pack1_beauty_alignment_check.png)
+
+---
+
+## 8. Pack 2 — Floors, Catwalks, Ceilings & Vertical Connectors Manifest (12 Designs / 14 Models)
+
+- **Master Blender Library:** `pack2_decks_ceilings/pack2_decks_ceilings.blend`
+- **Individual Roblox-Ready FBX Exports:** `pack2_decks_ceilings/fbx/*.fbx`
+- **Catalog Contact Sheet:** `pack2_decks_ceilings/pack2_contact_sheet.png`
+- **Pack 1 + Pack 2 Modular Alignment Beauty Check:** `pack2_decks_ceilings/pack2_beauty_alignment_check.png`
+- **Automated Audit Gate:** Verified `0` coplanar/near-coplanar overlapping face pairs (`< 0.03` studs), `0` thin same-island faces, `0` duplicate vertices (`2e-4`), `0` zero-area faces, `0` loose geometry, `0` non-manifold edges, `0` inverted islands, `0` ngons (`≤ 4` verts/face), `min_Z = 0.000` on all 14 models, and `clip_start = 0.25 / clip_end = 1000.0` across all `VIEW_3D` spaces and scene cameras.
+
+### Pack 2 Modular Deck & Vertical Connector Snap Rules
+- **Standard Deck Thickness (`1.00` stud):** Floor tiles (`F01`, `F02`, `F03`) occupy `Z ∈ [0.00, 1.00]`. Place at `Z = -1.00` for a flush `Z = 0.00` ground deck beneath Pack 1 baseboards, or at `Z = 15.00` for a `Z = 16.00` mezzanine walking surface aligned directly with `W01` top cornice, `W04` mid-deck cross-truss transom (`14.75–17.25`), and `W08` glowing tether collar (`14.60–17.40`).
+- **Mezzanine Overlook & Catwalk Deck Alignment:** `F08_Mezzanine_BalconyEdge` (`16 × 1.50 × 8`) places its finished upper slab at `Z_local ∈ [0.50, 1.50]` above `0.50`-stud sculpted underside corbels — place at `Z = 14.50` to lock flush at `Z = 16.00` with `F01`. `F05_Catwalk_Straight` and `F06_Catwalk_Junction` (`1.35` total height) place their walkable tread deck at `Z_local = 1.00` with `0.35`-stud side kick-plates — place at `Z = 15.00` for flush `Z = 16.00` mezzanine bridges.
+- **Vertical Connector Standard (`12 × 8 × 16`, `26.6°` incline):** Both `S01_Stair_Flight` (16 steps × `0.5` rise × `1.0` run) and `S02_Transit_Ramp` share an identical `12.00 × 8.00 × 16.00` envelope: **1 flight = `8`-stud mid-landing**, **2 flights = exact `16`-stud full deck rise**.
+- **Overhead Ceiling & Gantry Datum (`Z = 32.00` cap):** Place `C01_Ceiling_CofferedBay` (`16 × 2 × 16`) at `Z = 30.00` (or `Z = 14.00` for single-story halls) and `C02_Overhead_GantryTruss` (`8 × 4 × 32`) at `Z = 28.00` to lock flush with `W04`/`W08` atrium crowns (`Z = 32.00`).
+- **Armored Guardrail Glazing:** `F07_Catwalk_Guardrail` (Standard & Damaged) uses `0.14`-stud solid `MAT_Glass_Viewport` panes (`surface_render_method = 'DITHERED'`, `use_transparency_overlap = False`).
+
+| ID | Asset Name | Variant | FBX Filename | Nominal Size (W × H × D) | Verified Bounds (W × H × D) | Triangles | Materials | Design & Gameplay Notes |
+| :---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| **`F01`** | `Deck_Plating` | Standard | `F01_Deck_Plating_Standard.fbx` | `16 × 1 × 16` | `16.00 × 1.00 × 16.00` | `2,776` | 5 | Hero modular floor deck: chamfered ceramic-white slabs, dark titanium expansion seams, recessed brushed-steel tie-down center pocket, and corner anodized-brass bolt plates. |
+| **`F01`** | `Deck_Plating` | Damaged | `F01_Deck_Plating_Damaged.fbx` | `16 × 1 × 16` | `16.00 × 1.60 × 16.00` | `2,336` | 7 | 1:1 hot-swappable deck breach: torn/buckled central floor plates revealing recessed dark sub-floor grating, exposed structural beams, and severed glowing cyan under-deck cables. |
+| **`F02`** | `Industrial_Grate` | Standard | `F02_Industrial_Grate.fbx` | `16 × 1 × 16` | `16.00 × 1.00 × 16.00` | `1,704` | 3 | Open industrial grating deck: heavy titanium perimeter frame, recessed cross-ribs, corner brass tie plates, and layered open brushed-steel grate bars letting lower lighting show through. |
+| **`F03`** | `Walkway_LitStrip` | Standard | `F03_Walkway_LitStrip.fbx` | `16 × 1 × 16` | `16.00 × 1.00 × 16.00` | `1,936` | 5 | Concourse guide tile: wide central ceramic transit lane flanked by twin recessed `MAT_Emissive_StationCyan` light channels with brushed-steel diffuser ribs and armored borders. |
+| **`F04`** | `Hangar_LandingPad` | Standard | `F04_Hangar_LandingPad.fbx` | `32 × 1.25 × 32` | `32.00 × 1.25 × 32.00` | `5,128` | 6 | Monumental open combat arena pad: recessed octagonal central landing deck, bold hazard-brass docking chevrons, 4 heavy perimeter mechanical clamps, and warm/cyan approach beacons. |
+| **`F05`** | `Catwalk_Straight` | Standard | `F05_Catwalk_Straight.fbx` | `8 × 1.35 × 16` | `8.00 × 1.35 × 16.00` | `2,260` | 5 | Suspended elevated walkway (`1.0` walkable deck + `0.35` side kick-plates): central underside titanium spine girder, grooved steel treads, bolted end flanges, brass & cyan side markers. |
+| **`F06`** | `Catwalk_Junction` | Standard | `F06_Catwalk_Junction.fbx` | `8 × 1.35 × 8` | `8.00 × 1.35 × 8.00` | `2,108` | 5 | Symmetrical 4-way / T / corner catwalk hub snapping cleanly with `F05` on all 4 sides: octagonal ceramic center plate, recessed cyan halo ring, underside cross-girders, brass corner plates. |
+| **`F07`** | `Catwalk_Guardrail` | Standard | `F07_Catwalk_Guardrail_Standard.fbx` | `16 × 4 × 0.8` | `16.00 × 4.00 × 0.80` | `2,068` | 5 | Sleek modular safety railing matching `W02` aesthetic: angled dark titanium stanchions, `0.14`-thick solid armored glass panels, brushed-steel top handrail, vertical cyan accents, brass end caps. |
+| **`F07`** | `Catwalk_Guardrail` | Damaged | `F07_Catwalk_Guardrail_Damaged.fbx` | `16 × 4 × 0.8` | `16.00 × 4.00 × 1.56` | `2,004` | 6 | Breached guardrail with bent/snapped center stanchion, twisted open rail gap, and anchored jagged corner armored glass shards for dynamic jump/knockback lanes. |
+| **`F08`** | `Mezzanine_BalconyEdge` | Standard | `F08_Mezzanine_BalconyEdge.fbx` | `16 × 1.5 × 8` | `16.00 × 1.50 × 8.00` | `2,012` | 5 | Cantilevered atrium overlook lip for ledge-mantling & Thunder Drop vantage points: finished `1.0`-stud upper ceramic deck, continuous hazard-brass front lip, 4 underside titanium corbels, twin recessed cyan soffit lights. |
+| **`C01`** | `Ceiling_CofferedBay` | Standard | `C01_Ceiling_CofferedBay.fbx` | `16 × 2 × 16` | `16.00 × 2.00 × 16.00` | `2,388` | 6 | Deep architectural coffered ceiling tile: heavy perimeter titanium beams, stepped octagonal ceramic coffer surround, brushed-steel central vent louvers, and twin recessed cyan panel light bays. |
+| **`C02`** | `Overhead_GantryTruss` | Standard | `C02_Overhead_GantryTruss.fbx` | `8 × 4 × 32` | `8.00 × 4.00 × 32.00` | `4,180` | 5 | Monumental `32`-stud open-web K-braced steel space-frame gantry for **Lightning Tether (`V`)** grappling & high-altitude Blast Shards: titanium chord beams, diagonal steel struts, continuous underside cyan spine, and 3 anodized-brass tether anchor rings. |
+| **`S01`** | `Stair_Flight` | Standard | `S01_Stair_Flight.fbx` | `12 × 8 × 16` | `12.00 × 8.00 × 16.00` | `2,948` | 4 | Crisp `26.6°` sci-fi stair flight (16 steps × `0.5` rise × `1.0` run): heavy angled titanium side stringers with brushed-steel fascia & bolts, grooved non-slip treads, and recessed cyan riser glow strips. |
+| **`S02`** | `Transit_Ramp` | Standard | `S02_Transit_Ramp.fbx` | `12 × 8 × 16` | `12.00 × 8.00 × 16.00` | `2,376` | 7 | Smooth `26.6°` sprint/combat incline matching `S01`'s exact envelope: wide ceramic-and-steel grooved traction lane, raised chamfered titanium side curbs, hazard-brass entry/exit thresholds, and recessed cyan/warm curb guide pips. |
+
+### Pack 2 Catalog Contact Sheet (`2400 × 1800`)
+![Pack 2 Catalog Contact Sheet](pack2_decks_ceilings/pack2_contact_sheet.png)
+
+### Pack 1 + Pack 2 Modular Alignment Beauty Check (`W01`, `W04`, `W08` × `F01`, `F05`, `F07`, `F08`, `S01`, `C01`, `C02`)
+![Pack 1 + Pack 2 Alignment Beauty Check](pack2_decks_ceilings/pack2_beauty_alignment_check.png)
