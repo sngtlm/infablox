@@ -24,6 +24,8 @@ local _isBound = false
 local _shakeIntensity = 0
 local _shakeDuration = 0
 local _shakeElapsed = 0
+local _lastParkourRootY: number? = nil
+local _parkourVertLag: number = 0
 local _rng = Random.new()
 
 local function getCharacterParts(): (Humanoid?, BasePart?)
@@ -144,7 +146,24 @@ local function onRenderStep(dt: number)
 	end
 
 	if humanoid then
-		humanoid.CameraOffset = humanoid.CameraOffset:Lerp(targetOffset, alpha)
+		local isParkourClimbing = player:GetAttribute("IsLedgeHanging") == true
+			or player:GetAttribute("IsMantling") == true
+			or player:GetAttribute("IsLedgeJumping") == true
+		if isParkourClimbing and rootPart then
+			local curY = rootPart.Position.Y
+			if _lastParkourRootY then
+				local dy = curY - _lastParkourRootY
+				_parkourVertLag = math.clamp(_parkourVertLag - dy * 0.45, -1.8, 1.8)
+			end
+			_lastParkourRootY = curY
+			_parkourVertLag += (0 - _parkourVertLag) * (1 - math.exp(-7.5 * dt))
+		else
+			_lastParkourRootY = nil
+			_parkourVertLag += (0 - _parkourVertLag) * (1 - math.exp(-12 * dt))
+		end
+
+		local dampedOffset = targetOffset + Vector3.new(0, _parkourVertLag, 0)
+		humanoid.CameraOffset = humanoid.CameraOffset:Lerp(dampedOffset, alpha)
 		humanoid.AutoRotate = not (locked or draining or traversal)
 	end
 

@@ -60,19 +60,70 @@ type PlayerAnimState = {
 
 local CombatAnimationController = {}
 local _resolvedAnimIds: { [string]: string } = {}
+local _parkourTracks: { [Model]: { [string]: AnimationTrack } } = {}
+local _activeParkourKey: { [Model]: string } = {}
+local _lastJumpTrigger: { [Model]: number } = {}
+
+local PARKOUR_KEYS = {
+	"LedgeHangIdle",
+	"LedgeJumpCoil",
+	"LedgeJumpUp",
+	"LedgeShimmyLeft",
+	"LedgeShimmyRight",
+	"LedgeMantle",
+}
+
+local PARKOUR_LOOPED: { [string]: boolean } = {
+	LedgeHangIdle = true,
+	LedgeShimmyLeft = true,
+	LedgeShimmyRight = true,
+	LedgeJumpCoil = false,
+	LedgeJumpUp = false,
+	LedgeMantle = false,
+}
+
+local PARKOUR_FADE: { [string]: number } = {
+	LedgeHangIdle = 0.14,
+	LedgeShimmyLeft = 0.12,
+	LedgeShimmyRight = 0.12,
+	LedgeJumpCoil = 0.10,
+	LedgeJumpUp = 0.10,
+	LedgeMantle = 0.10,
+}
 
 local function registerCustomAnimations()
 	local animConfig = CombatConfig.Animations
 	local animsRoot = ReplicatedStorage.Combat:FindFirstChild("Animations")
 	local ampFolder = if animsRoot then animsRoot:FindFirstChild("Amp") else nil
+	local parkourFolder = if animsRoot then animsRoot:FindFirstChild("Parkour") else nil
 
-	local keys = { "AmpEquip", "AmpUnequip", "AmpDraw", "AmpSwing1", "AmpSwing2", "AmpSwing3" }
+	local keys = {
+		"AmpEquip",
+		"AmpUnequip",
+		"AmpDraw",
+		"AmpSwing1",
+		"AmpSwing2",
+		"AmpSwing3",
+		"LedgeHangIdle",
+		"LedgeJumpCoil",
+		"LedgeJumpUp",
+		"LedgeShimmyLeft",
+		"LedgeShimmyRight",
+		"LedgeMantle",
+	}
 	for _, key in keys do
 		local configuredId = (animConfig :: any)[key]
 		if type(configuredId) == "string" and configuredId ~= "" then
 			_resolvedAnimIds[key] = configuredId
 		else
-			local folder = if key == "AmpEquip" or key == "AmpUnequip" then animsRoot else ampFolder
+			local folder: Instance?
+			if key == "AmpEquip" or key == "AmpUnequip" then
+				folder = animsRoot
+			elseif string.sub(key, 1, 5) == "Ledge" then
+				folder = parkourFolder
+			else
+				folder = ampFolder
+			end
 			local seq = if folder then folder:FindFirstChild(key) else nil
 			if seq and seq:IsA("KeyframeSequence") then
 				local ok, assetId = pcall(function()
@@ -84,6 +135,85 @@ local function registerCustomAnimations()
 			end
 		end
 	end
+end
+
+local function getOrLoadParkourTrack(character: Model, animator: Animator, key: string): AnimationTrack?
+	local tracks = _parkourTracks[character]
+	if not tracks then
+		tracks = {}
+		_parkourTracks[character] = tracks
+		character.AncestryChanged:Connect(function(_, parent)
+			if not parent then
+				local map = _parkourTracks[character]
+				if map then
+					for _, t in map do
+						t:Stop(0)
+						t:Destroy()
+					end
+				end
+				_parkourTracks[character] = nil
+				_activeParkourKey[character] = nil
+				_lastJumpTrigger[character] = nil
+			end
+		end)
+	end
+
+	local existing = tracks[key]
+	if existing then
+		return existing
+	end
+
+	local animId = _resolvedAnimIds[key]
+	if not animId or animId == "" then
+		return nil
+	end
+
+	local anim = Instance.new("Animation")
+	anim.Name = key
+	anim.AnimationId = animId
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	anim:Destroy()
+	if ok and track then
+		track.Priority = Enum.AnimationPriority.Action
+		track.Looped = PARKOUR_LOOPED[key] == true
+		tracks[key] = track
+		return track
+	end
+	return nil
+end
+
+local function stopParkourTracks(character: Model, exceptKey: string?, fadeTime: number)
+	local tracks = _parkourTracks[character]
+	if not tracks then
+		return
+	end
+	for key, track in tracks do
+		if key ~= exceptKey and track.IsPlaying then
+			track:Stop(fadeTime)
+		end
+	end
+	if not exceptKey then
+		_activeParkourKey[character] = nil
+	end
+end
+
+local function playParkourTrack(character: Model, animator: Animator?, key: string): boolean
+	if not animator then
+		return false
+	end
+	local track = getOrLoadParkourTrack(character, animator, key)
+	if not track then
+		return false
+	end
+	local fade = PARKOUR_FADE[key] or 0.12
+	if _activeParkourKey[character] ~= key or not track.IsPlaying then
+		stopParkourTracks(character, key, fade)
+		track:Play(fade)
+		_activeParkourKey[character] = key
+	end
+	return true
 end
 
 local function playCustomAnimation(casterUserId: number, animKey: string, duration: number?): boolean
@@ -925,12 +1055,33 @@ local function onPreSimulation(dt: number)
 		if isLocal and localPlayer and (localPlayer:GetAttribute("IsLedgeHanging") == true or localPlayer:GetAttribute("IsMantling") == true) then
 			local mantling = localPlayer:GetAttribute("IsMantling") == true
 			local windingUp = localPlayer:GetAttribute("IsLedgeWindingUp") == true
-			applyAbsoluteLedgePose(rig, mantling, windingUp)
-			local poseName = if mantling then "LedgeMantle" elseif windingUp then "LedgeWindup" else "LedgeHang"
-			if character:GetAttribute("CombatAnimPose") ~= poseName then
-				character:SetAttribute("CombatAnimPose", poseName)
+			local shimmyDir = localPlayer:GetAttribute("LedgeShimmyDir")
+			local parkourKey = if mantling
+				then "LedgeMantle"
+				elseif windingUp then "LedgeJumpCoil"
+				elseif shimmyDir == -1 then "LedgeShimmyLeft"
+				elseif shimmyDir == 1 then "LedgeShimmyRight"
+				else "LedgeHangIdle"
+
+			local playedCustom = playParkourTrack(character, rig.Animator, parkourKey)
+			if playedCustom then
+				restoreRig(rig)
+			else
+				applyAbsoluteLedgePose(rig, mantling, windingUp)
+			end
+			if character:GetAttribute("CombatAnimPose") ~= parkourKey then
+				character:SetAttribute("CombatAnimPose", parkourKey)
 			end
 			continue
+		elseif isLocal and localPlayer then
+			local jumpTrigger = localPlayer:GetAttribute("LedgeJumpTrigger")
+			if type(jumpTrigger) == "number" and jumpTrigger ~= _lastJumpTrigger[character] then
+				_lastJumpTrigger[character] = jumpTrigger
+				playParkourTrack(character, rig.Animator, "LedgeJumpUp")
+				character:SetAttribute("CombatAnimPose", "LedgeJumpUp")
+			elseif _activeParkourKey[character] and _activeParkourKey[character] ~= "LedgeJumpUp" then
+				stopParkourTracks(character, nil, 0.12)
+			end
 		end
 		restoreEntry(rig.RightHip)
 		restoreEntry(rig.LeftHip)
@@ -1057,6 +1208,15 @@ function CombatAnimationController.Stop()
 	for _, rig in _jointCache do
 		restoreRig(rig)
 	end
+	for character, tracks in _parkourTracks do
+		for _, t in tracks do
+			t:Stop(0)
+			t:Destroy()
+		end
+		_parkourTracks[character] = nil
+	end
+	table.clear(_activeParkourKey)
+	table.clear(_lastJumpTrigger)
 	table.clear(_jointCache)
 	table.clear(_animStates)
 end

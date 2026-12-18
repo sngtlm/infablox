@@ -286,6 +286,7 @@ export type ParkourConfig = {
 	MaxLedgeHeight: number,
 	MantleDuration: number,
 	LedgeHopUpVelocity: number,
+	LedgeJumpUpVelocity: number,
 	LedgeHopCooldown: number,
 	LedgeJumpWindup: number,
 	LedgeGrabSettleTime: number,
@@ -406,6 +407,12 @@ export type AnimationsConfig = {
 	AmpSwing1: string,
 	AmpSwing2: string,
 	AmpSwing3: string,
+	LedgeHangIdle: string,
+	LedgeJumpCoil: string,
+	LedgeJumpUp: string,
+	LedgeShimmyLeft: string,
+	LedgeShimmyRight: string,
+	LedgeMantle: string,
 }
 
 export type AmpEquipConfig = {

@@ -242,10 +242,11 @@ local CombatConfig: CombatConfigType = {
 		MinLedgeHeight = 0.6,
 		MaxLedgeHeight = 6.2,
 		MantleDuration = 0.22,
-		LedgeHopUpVelocity = 72,
+		LedgeHopUpVelocity = 69.5,
+		LedgeJumpUpVelocity = 69.5,
 		LedgeHopCooldown = 0.14,
-		LedgeJumpWindup = 0.18,
-		LedgeGrabSettleTime = 0.20,
+		LedgeJumpWindup = 0.17,
+		LedgeGrabSettleTime = 0.18,
 		ShimmySpeed = 14,
 	}),
 
@@ -665,6 +666,12 @@ local CombatConfig: CombatConfigType = {
 		AmpSwing1 = "",
 		AmpSwing2 = "",
 		AmpSwing3 = "",
+		LedgeHangIdle = "",
+		LedgeJumpCoil = "",
+		LedgeJumpUp = "",
+		LedgeShimmyLeft = "",
+		LedgeShimmyRight = "",
+		LedgeMantle = "",
 	}),
 
 	AllowedActions = table.freeze({
