@@ -1,6 +1,6 @@
 # InfaBlox Space Station — Master Style Bible & Modular Asset Standards
 
-This document defines the canonical architectural language, modular snap grid, shared PBR material system, pivot/export conventions, and hard-surface quality standards for the **InfaBlox Orbital Space Station** environment asset library. All future packs (Packs 3–7) **must** adhere to these exact datum lines, material names, clearance rules, and pivot conventions so every asset snaps seamlessly with Packs 1 & 2.
+This document defines the canonical architectural language, modular snap grid, shared PBR material system, pivot/export conventions, and hard-surface quality standards for the **InfaBlox Orbital Space Station** environment asset library. All future packs (Packs 4–7) **must** adhere to these exact datum lines, material names, clearance rules, and pivot conventions so every asset snaps seamlessly with Packs 1–3.
 
 ---
 
@@ -52,7 +52,7 @@ Every modular wall, pillar, archway, doorway, and atrium bay aligns to these sha
 
 ## 4. Shared PBR Material Library (Reusable Across Packs 1–7)
 
-All assets share these exact 8 named Blender materials. Do not rename or duplicate material datablocks across packs.
+All assets share these exact 9 named Blender materials (8 core architectural/emissive/glazing materials from Pack 1 plus the canonical 9th translucent energy shield material added in Pack 3). Do not rename or duplicate material datablocks across packs.
 
 | Blender Material Name | Hex Swatch | Metallic | Roughness | Extra PBR / Emission | Intended Usage |
 | :--- | :--- | :---: | :---: | :--- | :--- |
@@ -60,10 +60,11 @@ All assets share these exact 8 named Blender materials. Do not rename or duplica
 | `MAT_Frame_TitaniumDark` | `#2B323B` | `0.82` | `0.42` | — | Structural pilasters, baseboards, cornices, window frames, climb wall core, arch ribs |
 | `MAT_Trim_BrushedSteel` | `#6B7685` | `0.88` | `0.30` | — | Machined trim fascias, vertical power conduits, trusses, sill ledges, louvers, hex bolts |
 | `MAT_Accent_HazardBrass` | `#C98A32` | `0.70` | `0.35` | — | Parkour handhold edge trim, parapet rail inlays, tether lugs, collar rings, conduit insulators |
-| `MAT_Glass_Viewport` | `#0E1B26` | `0.08` | `0.08` | Alpha `0.65`, Transmission `0.22`, IOR `1.52`, Coat `0.85`; EEVEE `surface_render_method='DITHERED'`, `use_transparency_overlap=False` | Armored space-grade viewport glazing & shattered glass shards (solid thickness `≥ 0.08` studs; Pack 1 uses `0.28` studs) |
+| `MAT_Glass_Viewport` | `#0E1B26` | `0.08` | `0.08` | Alpha `0.65`, Transmission `0.22`, IOR `1.52`, Coat `0.85`; EEVEE `surface_render_method='DITHERED'`, `use_transparency_overlap=False` | Armored space-grade viewport glazing & shattered glass shards (solid thickness `≥ 0.08` studs; `0.14–0.28` studs across Packs 1–3) |
 | `MAT_Emissive_StationCyan` | `#5CE1FF` | `0.00` | `0.20` | Emission `#5CE1FF`, Strength `4.5` | Recessed cove strip lighting, conduit plasma channels, archway vault lights, tether collars |
 | `MAT_Emissive_WarmStrip` | `#FFCC88` | `0.00` | `0.24` | Emission `#FFCC88`, Strength `3.0` | Hangar aviation beacons, keypad indicators, parapet marker lights, fault warning sparks |
 | `MAT_Damage_ExposedDark` | `#171A1F` | `0.75` | `0.62` | — | Scorched internal hull cavities, exposed structural I-beams, damaged column steel core |
+| `MAT_Field_EnergyBarrier` | `#38D8FF` | `0.00` | `0.06` | Alpha `0.36`, Transmission `0.45`, IOR `1.15`, Coat `0.40`, Emission `#4CE6FF` (Strength `2.4`); EEVEE `surface_render_method='DITHERED'`, `use_transparency_overlap=False` | Translucent pressurized atmosphere containment forcefields & energy barriers (`D06` and future reactor/security shields; solid thickness `≥ 0.12` studs, `0.14` studs in Pack 3) |
 
 ---
 
@@ -155,3 +156,41 @@ All assets share these exact 8 named Blender materials. Do not rename or duplica
 
 ### Pack 1 + Pack 2 Modular Alignment Beauty Check (`W01`, `W04`, `W08` × `F01`, `F05`, `F07`, `F08`, `S01`, `C01`, `C02`)
 ![Pack 1 + Pack 2 Alignment Beauty Check](pack2_decks_ceilings/pack2_beauty_alignment_check.png)
+
+---
+
+## 9. Pack 3 — Doors, Airlocks & Entryways Manifest (6 Hero Designs / 12 Models)
+
+- **Master Blender Library:** `pack3_doors_airlocks/pack3_doors_airlocks.blend`
+- **Individual Roblox-Ready FBX Exports:** `pack3_doors_airlocks/fbx/*.fbx`
+- **Catalog Contact Sheet:** `pack3_doors_airlocks/pack3_contact_sheet.png`
+- **Pack 1 + 2 + 3 Modular Alignment Beauty Check:** `pack3_doors_airlocks/pack3_beauty_alignment_check.png`
+- **Automated Audit Gate:** Verified `0` coplanar/near-coplanar overlapping face pairs (`< 0.03` studs), `0` thin same-island faces, `0` duplicate vertices (`2e-4`), `0` zero-area faces, `0` loose geometry, `0` non-manifold edges, `0` inverted islands, `0` ngons (`≤ 4` verts/face), `min_Z = 0.000` on all 12 models, and `clip_start = 0.25 / clip_end = 1000.0` across all `VIEW_3D` spaces and scene cameras.
+
+### Pack 3 Modular Doorway & Portal Snap Rules
+- **`W11` Doorway Pocket Inserts (`8.00 × 10.00` exact):** Place `D01_BlastDoor_Hydraulic` (Closed / Open / Damaged) or `D03_Promenade_SlidingDoor` (Closed / Open) at the **exact same world `(X, Y, Z)` origin and rotation as `W11_Doorway_Bulkhead`**. Outer pocket jambs sit at `Y ∈ [-0.40, +0.40]` cleanly inside `W11`'s `[-0.46, +0.46]` recessed door track, and floor guide rails rise to `Z = 0.22` (`0.08` proud of `W11`'s `0.14` sill) for zero inter-asset Z-fighting.
+- **Full-Bay Bulkhead Portals (`16.00 × 16.00` exact):** `D02_Airlock_CircularIris` (Closed / Open) and `D06_Forcefield_BarrierFrame` share `W01`'s exact `X = ±8.00` flush half-pilasters (`Y ∈ [-1.00, +1.00]`), `0.00–1.40` baseboard, `13.60–14.30` upper cyan cove, and `14.30–16.00` crown cornice so they drop seamlessly into any Pack 1 bulkhead run.
+- **Hangar Mega-Gate (`32.00 × 24.00 × 4.00` exact):** `D05_Hangar_MegaGate` (Closed / Open) aligns **1:1** across `F04_Hangar_LandingPad`'s `32.00`-stud span, opening a soaring `25.0 × 17.4` stud clear hangar bay portal.
+- **Utility Hatch (`6.00 × 8.00 × 1.20`):** `D04_Service_Hatch` (Closed / Open) features a monolithic octagonal coaming frame and a `105°` outward-swinging Open leaf with finished interior X-bracing.
+- **Solid Glazing & Atmosphere Shield:** `D03` armored glass panes, `D04` peep-porthole glazing (`MAT_Glass_Viewport`), and `D06`'s translucent atmosphere barrier (`MAT_Field_EnergyBarrier`) all use **`0.14`-stud solid thickness** with `surface_render_method = 'DITHERED'` and `use_transparency_overlap = False`.
+
+| ID | Asset Name | Variant | FBX Filename | Nominal Size (W × H × D) | Verified Bounds (W × H × D) | Triangles | Materials | Design & Gameplay Notes |
+| :---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| **`D01`** | `BlastDoor_Hydraulic` | Closed | `D01_BlastDoor_Hydraulic_Closed.fbx` | `8 × 10 × 1.2` | `8.00 × 10.00 × 1.20` | `4,676` | 6 | Slots 1:1 into `W11_Doorway_Bulkhead`: interlocking split ceramic/titanium blast leaves, vertical hydraulic locking rams, anodized brass chevrons, recessed cyan lock bars. |
+| **`D01`** | `BlastDoor_Hydraulic` | Open | `D01_BlastDoor_Hydraulic_Open.fbx` | `8 × 10 × 1.2` | `8.00 × 10.00 × 1.20` | `2,308` | 6 | Leaves retracted cleanly into outer pocket tracks leaving a `~6.4`-stud wide unobstructed doorway with brass & cyan leading-edge trim visible in the pocket. |
+| **`D01`** | `BlastDoor_Hydraulic` | Damaged | `D01_BlastDoor_Hydraulic_Damaged.fbx` | `8 × 10 × 1.2` | `8.00 × 10.00 × 1.28` | `4,160` | 6 | Jammed skewed half-open breach (`8.00` outer snap preserved): torn upper-left ceramic armor exposing recessed dark steel ribs, snapped bent hydraulic piston, warm amber fault bars. |
+| **`D02`** | `Airlock_CircularIris` | Closed | `D02_Airlock_CircularIris_Closed.fbx` | `16 × 16 × 3.0` | `16.00 × 16.00 × 3.00` | `5,996` | 5 | Standalone `16×16` orbital iris airlock matching `W01` datums: beveled circular pressure ring, glowing circular cyan seal, 5 radial brass actuator clamps, 6 staggered shutter petals converging on central hex hub. |
+| **`D02`** | `Airlock_CircularIris` | Open | `D02_Airlock_CircularIris_Open.fbx` | `16 × 16 × 3.0` | `16.00 × 16.00 × 3.00` | `4,944` | 5 | Iris shutter petals retracted cleanly into the outer pressure ring leaving an unobstructed `~9.5`-stud circular portal with low walk-through steel threshold for high-speed sprinting/skating. |
+| **`D03`** | `Promenade_SlidingDoor` | Closed | `D03_Promenade_SlidingDoor_Closed.fbx` | `8 × 10 × 1.0` | `8.00 × 10.00 × 1.00` | `2,412` | 7 | Slots 1:1 into `W11_Doorway_Bulkhead`: `0.14`-thick solid dark armored glass panes, brushed-steel horizontal mid-rails with brass inlays, ceramic center meeting stiles with vertical cyan strips & pull handles. |
+| **`D03`** | `Promenade_SlidingDoor` | Open | `D03_Promenade_SlidingDoor_Open.fbx` | `8 × 10 × 1.0` | `8.00 × 10.00 × 1.00` | `1,516` | 6 | Cleanly parted atrium sliding leaves opening a wide unobstructed concourse walkway framed by vertical cyan indicator stiles and ergonomic steel/brass handles. |
+| **`D04`** | `Service_Hatch` | Closed | `D04_Service_Hatch_Closed.fbx` | `6 × 8 × 1.2` | `6.00 × 8.00 × 1.20` | `3,116` | 8 | Industrial flank/utility airlock hatch: chamfered octagonal coaming frame, heavy hinged ceramic/titanium leaf with `0.14`-thick armored peep-porthole, machined 4-spoke steel dog-latch wheel, brass hinge barrels, warm/cyan beacon. |
+| **`D04`** | `Service_Hatch` | Open | `D04_Service_Hatch_Open.fbx` | `6 × 8 × 1.2` | `6.38 × 8.00 × 5.39` | `3,116` | 8 | Hatch leaf swung outward `105°` on left brass hinges exposing finished interior structural X-bracing ribs, brass emergency release lever, cyan exit marker, and open chamfered passage. |
+| **`D05`** | `Hangar_MegaGate` | Closed | `D05_Hangar_MegaGate_Closed.fbx` | `32 × 24 × 4.0` | `32.00 × 24.00 × 4.00` | `6,260` | 7 | Monumental `32`-stud hangar blast shutter aligning 1:1 with `F04_Hangar_LandingPad`: side drive pylons with brass clearance chevrons, exposed overhead horizontal winch shaft & hoist drums, 3 warm aviation beacons, 4 interlocking horizontal armored shutter slabs with cyan lock bars. |
+| **`D05`** | `Hangar_MegaGate` | Open | `D05_Hangar_MegaGate_Open.fbx` | `32 × 24 × 4.0` | `32.00 × 24.00 × 4.00` | `4,112` | 7 | Horizontal blast shutters retracted cleanly into upper winch housing with armored brass/cyan leading lip visible, opening a soaring `25.0 × 17.4` stud open-space hangar bay portal. |
+| **`D06`** | `Forcefield_BarrierFrame` | Standard | `D06_Forcefield_BarrierFrame.fbx` | `16 × 16 × 3.0` | `16.00 × 16.00 × 3.00` | `4,780` | 6 | Atmosphere containment shield bay matching `W01` (`16×16` datums): twin angled plasma projector pylons with 3 stacked pairs of protruding brass/cyan emitter prongs, overhead twin capacitor drums, and a recessed `0.14`-thick translucent cyan `MAT_Field_EnergyBarrier` energy veil. |
+
+### Pack 3 Catalog Contact Sheet (`2400 × 1800`)
+![Pack 3 Catalog Contact Sheet](pack3_doors_airlocks/pack3_contact_sheet.png)
+
+### Pack 1 + 2 + 3 Modular Alignment Beauty Check (`W01`, `W11`, `F01`, `F04` × `D01`, `D02`, `D03`, `D05`, `D06`)
+![Pack 1 + 2 + 3 Alignment Beauty Check](pack3_doors_airlocks/pack3_beauty_alignment_check.png)
