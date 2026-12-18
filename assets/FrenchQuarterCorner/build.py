@@ -451,5 +451,38 @@ def add_lettering(scene):
         for i,ch in enumerate('DINER'):
             glyph('Blade_%d_%d'%(side,i),ch,24.35,2-side*.51,21.48+(2-i)*2.65,0 if side==1 else pi,2.78,'Ice')
 add_lettering(b.context.scene)
+# The GLB is an unscaled import template. Match the Studio installation in the editable scene.
+def set_tiers(scene):
+    import bpy, math
+    from mathutils import Vector
+    from pathlib import Path
+    import json
+    spec=json.loads((Path(__file__).resolve().parent/'modules.json').read_text())
+    for ob in list(scene.objects):
+        name=ob.name.split('.')[0]
+        if name.startswith('FQ_Roof_'):
+            ob.location.z-=4.075*.28
+        elif name.startswith('FQ_Windows_'):
+            ob.location.z=20*.28+(ob.location.z-21.5*.28)*11.5/15
+            for v in ob.data.vertices:v.co.z*=11.5/15
+        else:
+            ob.location.z*=40.925/45
+            if ob.type=='MESH':
+                for v in ob.data.vertices:v.co.z*=40.925/45
+            else:ob.scale.y*=40.925/45
+    mesh=bpy.data.meshes.new('Street stone')
+    mesh.from_pydata([(x,y,z) for z in (-.5,.5) for y in (-.5,.5) for x in (-.5,.5)],[],
+        [(0,2,3,1),(4,5,7,6),(0,1,5,4),(2,6,7,3),(0,4,6,2),(1,3,7,5)])
+    stone=next(o for o in scene.objects if o.name.startswith('FQ_Windows_Stone'))
+    mesh.materials.append(stone.data.materials[0])
+    for group,n,x,y,z,w,t,h,a,_,tag in spec['solids']:
+        if n!='Ledge_Sill' or z>10:continue
+        obj=bpy.data.objects.new('Street sill',mesh)
+        stone.users_collection[0].objects.link(obj)
+        obj.location=Vector((x+.65*math.sin(a),y-.65*math.cos(a),8.32))*.28
+        obj.scale=Vector((w,.92,.36))*.28
+        obj.rotation_euler.z=a
+    scene['SillTopsStuds']=[8.5,20.,31.5,43.]
+set_tiers(b.context.scene)
 b.data.libraries.write(str(D/'FrenchQuarterCorner.blend'),{s},fake_user=True,compress=True)
 print('FQ result',len(data['meshes']),sum(v[-1] for v in data['meshes'].values()),len(solids))

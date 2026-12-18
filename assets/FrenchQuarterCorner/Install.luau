@@ -599,6 +599,78 @@ for _,p in m.Windows:GetChildren() do
   face.Parent=m.Windows
  end
 end
+assert(not m:GetAttribute("SillPitch"),"Already adjusted")
+local scale=40.925/45
+for _,p in m:GetDescendants() do
+ if not p:IsA("BasePart") then continue end
+ local n=p.Name
+ local y=p.Position.Y
+ local h=p.Size.Y
+ local goal=y*scale
+ local height=h*scale
+ if p:IsDescendantOf(m.Roof) then
+  goal=y-4.075 height=h
+ elseif p:IsDescendantOf(m.Windows) then
+  if n=="Ledge_Sill" then
+   height=h
+   goal=(if y<12 then 8.5 elseif y<26 then 20 else 31.5)-height/2
+  elseif not p:IsA("MeshPart") and y>7 and y<9 then
+   goal=y+.2 height=h
+  elseif n=="SillApron" then
+   goal=y+.2 height=h
+  else
+   goal=20+(y-21.5)*11.5/15 height=h*11.5/15
+  end
+ elseif n=="StairRun" then
+  local v=p.CFrame.RightVector
+  local slope=Vector3.new(v.X,v.Y*scale,v.Z)
+  local f=p.CFrame.ZVector
+  p.CFrame=CFrame.fromMatrix(p.Position,slope.Unit,f:Cross(slope.Unit),f)
+  p.Size=Vector3.new(p.Size.X*slope.Magnitude,h,p.Size.Z)
+  height=h
+ end
+ p.Size=Vector3.new(p.Size.X,height,p.Size.Z)
+ p.Position+=Vector3.yAxis*(goal-y)
+ if n=="Ledge_Lintel" or n=="Ledge_Bracket" or n=="Ledge_Belt" or n=="Ledge_Cornice" then
+  p.CanCollide=false p.CanQuery=false
+ end
+ if n=="Ledge_Balcony" and p.Size.X>8 then
+  local cut=p.Size.Z-1.78
+  p.Size=Vector3.new(p.Size.X,height,1.78)
+  p.CFrame*=CFrame.new(0,0,-cut/2)
+ end
+ if n=="Ledge_Sill" or n=="Ledge_Parapet" then p:AddTag("ClimbLedge") else p:RemoveTag("ClimbLedge") end
+end
+m:SetAttribute("SillPitch",11.5)
+local decks=m.Balconies:GetChildren()
+for _,p in decks do
+ if p:IsA('BasePart') and p.Name=='Ledge_Balcony' and p.Size.X>7 then
+  local cut=p.Size.Z-1.18
+  p.Size=Vector3.new(p.Size.X,p.Size.Y,1.18)
+  p.CFrame*=CFrame.new(0,0,-cut/2)
+  local half=p.Size.X/2
+  local depth=if half>5 and half<6 then 4 else 4.55
+  local gaps={}
+  for _,sill in m.Windows:GetChildren() do
+   if sill:IsA('BasePart') and sill.Name=='Ledge_Sill' and math.abs(sill.Position.Y-20)<1 then
+    local v=p.CFrame:PointToObjectSpace(sill.Position)
+    if math.abs(v.X)<half+1.8 and math.abs(v.Z)<1.1 and p.CFrame.LookVector:Dot(sill.CFrame.LookVector)>.99 then table.insert(gaps,v.X) end
+   end
+  end
+  table.sort(gaps)
+  local function panel(lo:number,hi:number)
+   if hi-lo<.08 then return end
+   local slab=p:Clone()
+   slab.Name='DeckInfill'
+   slab.Size=Vector3.new(hi-lo,p.Size.Y,depth-1.18)
+   slab.CFrame=p.CFrame*CFrame.new((lo+hi)/2,0,depth/2)
+   slab.Parent=p.Parent
+  end
+  local lo=-half
+  for _,x in gaps do panel(lo,math.min(x-1.85,half)) lo=math.max(lo,x+1.85) end
+  panel(lo,half)
+ end
+end
 model.Parent=dest
 source.Parent=nil
 game:GetService('ChangeHistoryService'):SetWaypoint('Install French Quarter Corner')
