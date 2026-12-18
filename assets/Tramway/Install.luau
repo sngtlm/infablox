@@ -1,145 +1,158 @@
---!strict
--- Run once in Studio edit mode, in the original CityBlockout.
-local city=workspace.CityBlockout
-local grid=city.PowerGrid
-local fq=city.Buildings.FrenchQuarterCorner
-local cs=game:GetService("CollectionService")
-local ledges=cs:GetTagged("ClimbLedge")
-local shaft=fq.LightningRidePole.Line.Shaft
-assert(#ledges==64 and shaft:HasTag("LightningRidePole"))
-local old=grid:GetChildren()
-assert(#old==32 and not grid:FindFirstChild("Tramway"),"Review changed PowerGrid before replacing")
-for _,p in old do
-    assert(p:IsA("BasePart") and #p:GetChildren()==0 and
-        (p.Name:match("^UtilityPole_") or p.Name:match("^FQC_Pole_") or
-        p.Name:match("^RoofMast_") or p.Name:match("^FQC_RoofMast_") or
-        p.Name:match("^GrindCable_") or p.Name:match("^FQC_GrindCable_")),p.Name)
+-- Studio edit mode. Imports the local Blender profiles without publishing mesh assets.
+local grid = workspace.CityBlockout.PowerGrid
+local fq = workspace.CityBlockout.Buildings.FrenchQuarterCorner
+local old = grid.Tramway
+
+local oldParts = {}
+for _, p in old:GetDescendants() do
+    if p:IsA("BasePart") then table.insert(oldParts,p) else assert(p:IsA("Folder")) end
 end
-local model=Instance.new("Model")
-model.Name="Tramway"
-local function group(name:string)
-    local f=Instance.new("Folder")
-    f.Name=name f.Parent=model
+assert(#oldParts==911 and #old.ContactWires:GetChildren()==4,"Unexpected old layout")
+local cs = game:GetService("CollectionService")
+local protected = {}
+local function remember(p)
+    protected[p] = p.Parent
+end
+local clips = game.ReplicatedStorage.Combat.Animations.RailSlide
+assert(#clips:GetChildren()==5)
+for _,p in clips:GetDescendants() do remember(p) end
+local ledges = cs:GetTagged("ClimbLedge")
+assert(#ledges==64)
+for _,p in ledges do assert(p:IsDescendantOf(fq)) remember(p) end
+for _,p in fq.LightningRidePole:GetDescendants() do remember(p) end
+local launch = fq.LightningRidePole.Line.Shaft.LaunchPoint.WorldPosition
+local model = Instance.new("Model")
+model.Name = "CanalLine"
+local function folder(name)
+    local f = Instance.new("Folder")
+    f.Name = name
+    f.Parent = model
     return f
 end
-local mounts=group("WallRosettes")
-local standards=group("SpanStandards")
-local overhead=group("Suspension")
-local track=group("ContactWires")
-local v=Vector3.new
-local up=Vector3.yAxis
-local x,z=Vector3.xAxis,Vector3.zAxis
-local iron=Color3.fromRGB(48,57,55)
-local bronze=Color3.fromRGB(140,96,56)
-local wire=Color3.fromRGB(39,38,36)
-local porcelain=Color3.fromRGB(197,188,154)
-local function part(f:Folder,n:string,cf:CFrame,size:Vector3,c:Color3)
-    local p=Instance.new("Part")
-    p.Name=n p.Size=size p.CFrame=cf p.Color=c p.Anchored=true
-    p.Material=if c==porcelain then Enum.Material.SmoothPlastic elseif c==bronze then Enum.Material.CorrodedMetal else Enum.Material.Metal
-    p.CanCollide=f==track
-    p.CanTouch=p.CanCollide p.CanQuery=p.CanCollide
-    p.CastShadow=f==mounts or f==standards
-    p.Parent=f
+local posts, spans, rails = folder("Standards"), folder("Spans"), folder("ContactWires")
+local v = Vector3.new
+local function steel(parent,name,cf,size)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Color = Color3.fromRGB(64,60,55)
+    p.Material = Enum.Material.Metal
+    p.Size = size
+    p.CFrame = cf
+    p.Anchored = true
+    p.CanCollide = parent==rails
+    p.CanQuery = p.CanCollide
+    p.CanTouch = p.CanCollide
+    p.CastShadow = false
+    p.Parent = parent
     return p
 end
-local function line(f:Folder,n:string,a:Vector3,b:Vector3,d:number,c:Color3)
-    return part(f,n,CFrame.lookAt((a+b)/2,b,if math.abs((b-a).Unit.Y)>.99 then x else up),v(d,d,(b-a).Magnitude),c)
-end
-local function disc(f:Folder,n:string,pos:Vector3,axis:Vector3,w:number,d:number,c:Color3)
-    local second=if math.abs(axis.Y)>.98 then x else up
-    local p=part(f,n,CFrame.fromMatrix(pos,axis,second),v(w,d,d),c)
-    p.Shape=Enum.PartType.Cylinder
-end
-local function anchor(a:Vector3,dir:Vector3,target:Vector3)
-    local side=dir:Cross(up)
-    disc(mounts,"CastRosette",a+dir*.07,dir,.24,1.54,iron)
-    disc(mounts,"Patina",a+dir*.2,dir,.08,1.14,bronze)
-    disc(mounts,"Boss",a+dir*.29,dir,.16,.88,iron)
-    for i=0,5 do
-        local t=i*math.pi/3
-        disc(mounts,"Stud",a+dir*.2+(side*math.cos(t)+up*math.sin(t))*.64,dir,.11,.14,bronze)
-    end
-    local center=a+dir*.69
-    line(mounts,"Shank",a+dir*.3,center-dir*.21,.18,iron)
-    local function rim(i:number)
-        return center+.27*(dir*math.cos(i*math.pi/4)+up*math.sin(i*math.pi/4))
-    end
-    for i=0,7 do line(mounts,"ForgedEye",rim(i),rim(i+1),.105,iron) end
-    for _,k in {-1,1} do line(mounts,"Brace",a+up*.54*k+dir*.18,center-dir*.22,.09,iron) end
-    disc(mounts,"StrainCore",a+dir*1.51,dir,1.19,.19,bronze)
-    for i=0,3 do disc(mounts,"PorcelainSkirt",a+dir*(1.21+i*.19),dir,.13,.48,porcelain) end
-    line(overhead,"Span",a+dir*2.06,target,.078,iron)
-end
-local function standard(pos:Vector3,target:Vector3)
-    disc(standards,"Pedestal",pos+up*1.5,up,3,1,iron)
-    disc(standards,"Shaft",pos+up*19,up,34,.44,iron)
-    for _,h in {.22,2.8,3.1,34.7,35.5,36} do
-        disc(standards,"Ferrule",pos+up*h,up,.19,if h<3 then 1.21 else .68,bronze)
-    end
-    local head=pos+up*35.5
-    line(standards,"Stay",head,target,.09,iron)
-    line(standards,"Knee",head-up*3,head:Lerp(target,.35),.115,iron)
-end
--- One uninterrupted local-Z travel surface per street. Messenger sags between saddles.
-local function route(name:string,origin:Vector3,dir:Vector3,stops:{number})
-    local function at(t:number) return origin+dir*t end
-    local rail=line(track,name,at(stops[1]),at(stops[#stops]),.28,wire)
-    rail:AddTag("GrindRail")
-    local function drop(p:Vector3,q:Vector3)
-        line(overhead,"Dropper",p,q,.052,iron)
-        disc(overhead,"ContactClamp",p,dir,.36,.35,bronze)
-    end
-    for i,t in stops do
-        local a=at(t)
-        drop(a,a+up*6)
-        if i==1 then continue end
-        local prev=at(stops[i-1])+up*6
-        local count=math.max(4,math.ceil((t-stops[i-1])/4))
-        for j=1,count do
-            local u=j/count
-            local foot=at(stops[i-1]*(1-u)+t*u)
-            local point=foot+up*(6-3.2*u*(1-u))
-            line(overhead,"Messenger",prev,point,.085,iron)
-            if j<count and j%2==0 then drop(foot,point) end
-            prev=point
-        end
+-- Post foot at the origin. Lamp faces +X before placement.
+-- Stud-space lathe paths from Blender build.py. Batch matching metals once for local reuse.
+local profiles = {
+    {{0,0,0.41},{0,0.14,0.41},{0,0.21,0.34},{0,1.1,0.3},{0,1.28,0.23},{0,1.4,0.174},{0,14.93,0.146},{0,15,0.22},{0,15.09,0.22}},
+    {{0,14.07,0.18},{0,14.13,0.23},{0,14.59,0.23},{0,14.66,0.18}},
+    {{0,11.08,0.093},{0.76,11.08,0.09},{0.96,11.15,0.095},{1.05,11.3,0.09},{1.05,11.62,0.085}},
+    {{1.05,11.47,0.13},{1.05,11.55,0.19},{1.05,11.62,0.13},{1.05,11.75,0.28},{1.05,11.82,0.3}},
+    {{1.05,12.64,0.46},{1.05,12.73,0.46},{1.05,12.86,0.29},{1.05,12.89,0.12},{1.05,13,0.1}},
+    {{0.8,11.8,0.029},{0.5800000000000001,12.23,0.029},{0.5700000000000001,12.5,0.029},{0.6300000000000001,12.67,0.029}},
+    {{1.3,11.8,0.029},{1.52,12.23,0.029},{1.53,12.5,0.029},{1.47,12.67,0.029}},
+    {{0,14.35,0.085},{0.38,14.35,0.085}},
+    {{0,15.08,0.23},{0,15.15,0.19},{0,15.19,0.08}},
+    {{0,1.294,0.22},{0,1.3860000000000001,0.22}},
+    {{0,7.654,0.19},{0,7.746,0.19}},
+    {{0,11.014000000000001,0.21},{0,11.106,0.21}},
+    {{0,14.764000000000001,0.174},{0,14.856,0.174}},
+    {{1.05,12.69,0.47},{1.05,12.73,0.47}},
+    {{0.26,14.35,0.14},{0.324,14.35,0.14}},
+    {{0.36,14.35,0.14},{0.424,14.35,0.14}},
+    {{1.05,11.8,0.25},{1.05,12.23,0.462},{1.05,12.48,0.47},{1.05,12.66,0.42}},
+}
+local source = Instance.new("Folder")
+for index,profile in profiles do
+    if index==17 then break end
+    local group = if index<=8 then "Foundry" else "Oxide"
+    local f = source:FindFirstChild(group) or Instance.new("Folder")
+    f.Name=group
+    f.Parent=source
+    for i=2,#profile do
+        local a,b=profile[i-1],profile[i]
+        local u,w=v(a[1],a[2],0),v(b[1],b[2],0)
+        local axis=(w-u).Unit
+        local diameter=a[3]+b[3]
+        local cf=CFrame.fromMatrix((u+w)/2,axis,Vector3.zAxis)
+        local p=steel(f,group,cf,v((w-u).Magnitude+.012,diameter,diameter))
+        p.Shape=Enum.PartType.Cylinder
     end
 end
-route("GrindCable_NorthStreet",v(0,31,-46),x,{-88,-78,-59,-36,-18,17,46})
-route("GrindCable_WestStreet",v(-36,31,0),z,{-87,-77,-65,-46,-30,-1,46})
-route("GrindCable_EastStreet",v(46,31,0),z,{-46,-32,-2,46})
-route("GrindCable_SouthStreet",v(0,31,46),x,{-36,0,46})
-for _,i in {-88,-78,-59,-18,17} do
-    local q=v(i,37,-46)
-    anchor(v(i,38.8,-55),z,q)
-    if i< -50 then anchor(v(i,35,-36),-z,q) else standard(v(i,0,-37),q) end
+local template=Instance.new("Folder")
+for _,f in source:GetChildren() do
+    local parts=f:GetChildren()
+    local first=table.remove(parts,1)
+    local result=game:GetService("GeometryService"):UnionAsync(first,parts,{SplitApart=false,CollisionFidelity=Enum.CollisionFidelity.Box})
+    assert(#result==1)
+    local p=result[1]
+    p.Name=f.Name
+    p.UsePartColor=true
+    p.Color=if f.Name=="Oxide" then Color3.fromRGB(162,138,92) else Color3.fromRGB(52,56,56)
+    p.Parent=template
 end
-for _,i in {-87,-77,-65} do
-    local q=v(-36,37,i)
-    anchor(v(-49,38.8,i),x,q)
-    anchor(v(-22,38.8,i),-x,q)
+local bulb=profiles[17]
+local bottom,top=bulb[1][2],bulb[4][2]
+local glass=steel(template,"Opaline",CFrame.new(bulb[1][1],(bottom+top)/2,0),v(.917,top-bottom,.917))
+glass.Shape=Enum.PartType.Ball
+glass.Material=Enum.Material.SmoothPlastic
+glass.Color=Color3.fromRGB(219,199,163)
+local function place(base)
+    for _,part in template:GetChildren() do
+        local p=part:Clone()
+        p.CFrame=base*part.CFrame
+        p.Anchored=true
+        p.CanCollide=false
+        p.CanQuery=false
+        p.CanTouch=false
+        p.CastShadow=true
+        p.Parent=posts
+    end
 end
-for _,i in {-30,-1} do
-    local q=v(-36,37,i)
-    anchor(v(-54,35,i),x,q)
-    standard(v(-27,0,i),q)
+local stations = {-105,-78,-44,-10,24,51,93}
+local center = -46.15
+local pitch = 2.5
+local h = 14.35
+for i,x in stations do
+    steel(spans,"CrossSpan",CFrame.new(x,h,center),v(.073,.073,10.48))
+    for _,d in {-1,1} do
+        local foot = v(x,0,center-d*5.55)
+        local ground = workspace:Raycast(foot+v(0,16,0),v(0,-17,0))
+        assert(ground and math.abs(ground.Position.Y)<.01,"Obstructed footing "..tostring(foot))
+        local base = CFrame.new(foot)*CFrame.Angles(0,-d*math.pi/2,0)
+        place(base)
+        steel(spans,"Saddle",CFrame.new(x,h,center+d*pitch/2),v(.64,.16,.34))
+    end
 end
-for _,i in {-32,-2} do
-    local q=v(46,37,i)
-    anchor(v(55,38,i),-x,q)
-    standard(v(37,0,i),q)
+-- Keep local Z along the entire run so projection never snaps at a support.
+for _,d in {-1,1} do
+    local z = center+d*pitch/2
+    local a,b = v(stations[1],h,z),v(stations[#stations],h,z)
+    local p = steel(rails,if d<0 then "Uptown" else "Downtown",CFrame.lookAt((a+b)/2,b),v(.145,.145,(b-a).Magnitude))
+    p.Color = Color3.fromRGB(89,86,81)
+    cs:AddTag(p,"GrindRail")
 end
--- Junction stays and southern open street.
-anchor(v(-49,38.8,-63),x,v(-36,37,-46))
-anchor(v(57,39,-39),-z,v(46,37,-46))
-anchor(v(51,38,48),-x,v(46,37,46))
-standard(v(-30,0,-37),v(-36,37,-46))
-standard(v(37,0,-37),v(46,37,-46))
-for _,i in {-36,0,46} do standard(v(math.clamp(i,-35,37),0,37),v(i,37,46)) end
-for _,p in old do p.Parent=nil end
-model.Parent=grid
-for _,p in ledges do assert(p:HasTag("ClimbLedge") and p:IsDescendantOf(fq)) end
-assert(shaft==fq.LightningRidePole.Line.Shaft and shaft:HasTag("LightningRidePole"))
-game:GetService("ChangeHistoryService"):SetWaypoint("Replace utility grid with streetcar overhead")
-return #model:GetDescendants()
+local count = 0
+for _,p in model:GetDescendants() do
+    if not p:IsA("BasePart") then continue end
+    count += 1
+    assert(p.Anchored and p:HasTag("GrindRail")== (p.Parent==rails))
+    local cf,half=p.ExtentsCFrame,p.ExtentsSize/2
+    local top=cf.Y+math.abs(cf.XVector.Y)*half.X+math.abs(cf.YVector.Y)*half.Y+math.abs(cf.ZVector.Y)*half.Z
+    assert(top<launch.Y-25)
+end
+assert(count==65)
+old:Destroy()
+source:Destroy()
+model.Parent = grid
+for _,p in oldParts do assert(p.Parent==nil) end
+for p,parent in protected do assert(p.Parent==parent) end
+for _,p in ledges do assert(p:HasTag("ClimbLedge")) end
+assert(fq.LightningRidePole.Line.Shaft:HasTag("LightningRidePole"))
+game:GetService("ChangeHistoryService"):SetWaypoint("Replace 911-part grid with Canal Line")
+return {removed=#oldParts,installed=count,protected=#clips:GetChildren(),rails=#cs:GetTagged("GrindRail")}
