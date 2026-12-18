@@ -41,6 +41,7 @@ local _grindRail: BasePart? = nil
 local _grindT: number = 0
 local _grindSign: number = 1
 local _grindRegrabReadyAt: number = 0
+local _grindJumpTriggerCount: number = 0
 local _isLedgeHanging: boolean = false
 local _isLedgeWindingUp: boolean = false
 local _ledgeWindupElapsed: number = 0
@@ -494,6 +495,7 @@ local function stopGrinding(exitVelocity: Vector3?, sendRemote: boolean)
 	local lp = Players.LocalPlayer
 	if lp then
 		lp:SetAttribute("IsGrinding", false)
+		lp:SetAttribute("GrindLeanDir", 0)
 		local char = lp.Character
 		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
 		if exitVelocity and root and root:IsA("BasePart") then
@@ -1468,8 +1470,15 @@ local function onTraversalHeartbeat(dt: number)
 		end
 
 		local railPoint = rail.Position + axis * _grindT
-		local rideHeight = humanoid.HipHeight + (root.Size.Y * 0.5) + 0.35
+		-- Flush boot soles cleanly onto the top surface of the thin 0.14-stud tramway contact wire
+		local wireTopOffset = rail.Size.Y * 0.5
+		local rideHeight = humanoid.HipHeight + (root.Size.Y * 0.5) + wireTopOffset - 0.04
 		local targetPos = railPoint + Vector3.new(0, rideHeight, 0)
+
+		local leanDir = getHeldLateralInput()
+		if lp and lp:GetAttribute("GrindLeanDir") ~= leanDir then
+			lp:SetAttribute("GrindLeanDir", leanDir)
+		end
 
 		local isAiming = lp ~= nil and lp:GetAttribute("IsAiming") == true
 		if isAiming then
@@ -1685,6 +1694,11 @@ local function handleSpacePressed()
 		local axis = getRailAxisAndHalfLen(_grindRail)
 		local travelDir = axis * _grindSign
 		local cfg = CombatConfig.Grind
+		_grindJumpTriggerCount += 1
+		local lp = Players.LocalPlayer
+		if lp then
+			lp:SetAttribute("GrindJumpTrigger", _grindJumpTriggerCount)
+		end
 		stopGrinding(travelDir * cfg.JumpForwardBoost + Vector3.new(0, cfg.JumpUpBoost, 0), true)
 		return
 	end

@@ -717,6 +717,11 @@ local CombatConfig: CombatConfigType = {
 		LedgeShimmyLeft = "",
 		LedgeShimmyRight = "",
 		LedgeMantle = "",
+		RailSlideEnter = "",
+		RailSlideLoop = "",
+		RailSlideLeanLeft = "",
+		RailSlideLeanRight = "",
+		RailSlideJump = "",
 	}),
 
 	AllowedActions = table.freeze({

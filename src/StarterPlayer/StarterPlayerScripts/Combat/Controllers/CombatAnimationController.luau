@@ -63,6 +63,8 @@ local _resolvedAnimIds: { [string]: string } = {}
 local _parkourTracks: { [Model]: { [string]: AnimationTrack } } = {}
 local _activeParkourKey: { [Model]: string } = {}
 local _lastJumpTrigger: { [Model]: number } = {}
+local _lastGrindJumpTrigger: { [Model]: number } = {}
+local _grindEnterEndAt: { [Model]: number } = {}
 
 local PARKOUR_KEYS = {
 	"LedgeHangIdle",
@@ -71,6 +73,11 @@ local PARKOUR_KEYS = {
 	"LedgeShimmyLeft",
 	"LedgeShimmyRight",
 	"LedgeMantle",
+	"RailSlideEnter",
+	"RailSlideLoop",
+	"RailSlideLeanLeft",
+	"RailSlideLeanRight",
+	"RailSlideJump",
 }
 
 local PARKOUR_LOOPED: { [string]: boolean } = {
@@ -80,6 +87,11 @@ local PARKOUR_LOOPED: { [string]: boolean } = {
 	LedgeJumpCoil = false,
 	LedgeJumpUp = false,
 	LedgeMantle = false,
+	RailSlideEnter = false,
+	RailSlideLoop = true,
+	RailSlideLeanLeft = true,
+	RailSlideLeanRight = true,
+	RailSlideJump = false,
 }
 
 local PARKOUR_FADE: { [string]: number } = {
@@ -89,6 +101,11 @@ local PARKOUR_FADE: { [string]: number } = {
 	LedgeJumpCoil = 0.10,
 	LedgeJumpUp = 0.10,
 	LedgeMantle = 0.10,
+	RailSlideEnter = 0.08,
+	RailSlideLoop = 0.10,
+	RailSlideLeanLeft = 0.10,
+	RailSlideLeanRight = 0.10,
+	RailSlideJump = 0.08,
 }
 
 local function registerCustomAnimations()
@@ -96,6 +113,7 @@ local function registerCustomAnimations()
 	local animsRoot = ReplicatedStorage.Combat:FindFirstChild("Animations")
 	local ampFolder = if animsRoot then animsRoot:FindFirstChild("Amp") else nil
 	local parkourFolder = if animsRoot then animsRoot:FindFirstChild("Parkour") else nil
+	local railSlideFolder = if animsRoot then animsRoot:FindFirstChild("RailSlide") else nil
 
 	local keys = {
 		"AmpEquip",
@@ -110,6 +128,11 @@ local function registerCustomAnimations()
 		"LedgeShimmyLeft",
 		"LedgeShimmyRight",
 		"LedgeMantle",
+		"RailSlideEnter",
+		"RailSlideLoop",
+		"RailSlideLeanLeft",
+		"RailSlideLeanRight",
+		"RailSlideJump",
 	}
 	for _, key in keys do
 		local configuredId = (animConfig :: any)[key]
@@ -121,6 +144,8 @@ local function registerCustomAnimations()
 				folder = animsRoot
 			elseif string.sub(key, 1, 5) == "Ledge" then
 				folder = parkourFolder
+			elseif string.sub(key, 1, 9) == "RailSlide" then
+				folder = railSlideFolder
 			else
 				folder = ampFolder
 			end
@@ -154,6 +179,8 @@ local function getOrLoadParkourTrack(character: Model, animator: Animator, key: 
 				_parkourTracks[character] = nil
 				_activeParkourKey[character] = nil
 				_lastJumpTrigger[character] = nil
+				_lastGrindJumpTrigger[character] = nil
+				_grindEnterEndAt[character] = nil
 			end
 		end)
 	end
@@ -1084,6 +1111,40 @@ local function onPreSimulation(dt: number)
 			continue
 		end
 
+		if isLocal and localPlayer and localPlayer:GetAttribute("IsGrinding") == true then
+			if not _grindEnterEndAt[character] then
+				_grindEnterEndAt[character] = now + 0.20
+			end
+			local leanDir = localPlayer:GetAttribute("GrindLeanDir")
+			local railKey = if now < _grindEnterEndAt[character]
+				then "RailSlideEnter"
+				elseif leanDir == -1 then "RailSlideLeanLeft"
+				elseif leanDir == 1 then "RailSlideLeanRight"
+				else "RailSlideLoop"
+
+			local playedCustom = playParkourTrack(character, rig.Animator, railKey)
+			if playedCustom then
+				restoreRig(rig)
+				if state.AimWeight > 0.01 then
+					local aimOffsets = newIdentityOffsets()
+					accumulateAimStance(rig, aimOffsets, state.AimWeight, if isLocal then localPitch else 0)
+					applyOffsetsToRig(rig, aimOffsets)
+				end
+				if character:GetAttribute("CombatAnimPose") ~= railKey then
+					character:SetAttribute("CombatAnimPose", railKey)
+				end
+				continue
+			end
+		elseif isLocal and localPlayer then
+			_grindEnterEndAt[character] = nil
+			local grindJumpTrigger = localPlayer:GetAttribute("GrindJumpTrigger")
+			if type(grindJumpTrigger) == "number" and grindJumpTrigger ~= _lastGrindJumpTrigger[character] then
+				_lastGrindJumpTrigger[character] = grindJumpTrigger
+				playParkourTrack(character, rig.Animator, "RailSlideJump")
+				character:SetAttribute("CombatAnimPose", "RailSlideJump")
+			end
+		end
+
 		if isLocal and localPlayer and (localPlayer:GetAttribute("IsLedgeHanging") == true or localPlayer:GetAttribute("IsMantling") == true) then
 			local mantling = localPlayer:GetAttribute("IsMantling") == true
 			local windingUp = localPlayer:GetAttribute("IsLedgeWindingUp") == true
@@ -1111,7 +1172,7 @@ local function onPreSimulation(dt: number)
 				_lastJumpTrigger[character] = jumpTrigger
 				playParkourTrack(character, rig.Animator, "LedgeJumpUp")
 				character:SetAttribute("CombatAnimPose", "LedgeJumpUp")
-			elseif _activeParkourKey[character] and _activeParkourKey[character] ~= "LedgeJumpUp" then
+			elseif _activeParkourKey[character] and _activeParkourKey[character] ~= "LedgeJumpUp" and _activeParkourKey[character] ~= "RailSlideJump" then
 				stopParkourTracks(character, nil, 0.12)
 			end
 		end
@@ -1249,6 +1310,8 @@ function CombatAnimationController.Stop()
 	end
 	table.clear(_activeParkourKey)
 	table.clear(_lastJumpTrigger)
+	table.clear(_lastGrindJumpTrigger)
+	table.clear(_grindEnterEndAt)
 	table.clear(_jointCache)
 	table.clear(_animStates)
 end

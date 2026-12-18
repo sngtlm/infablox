@@ -1567,6 +1567,29 @@ local function startGrindVfx(casterUserId: number, alignment: KarmaAlignment?)
 		sparks.Rate = 55
 		sparks.Parent = att
 		table.insert(created, sparks)
+
+		local attTrail = Instance.new("Attachment")
+		attTrail.Name = "GrindTrailAtt"
+		attTrail.Position = target.Offset + Vector3.new(0, 0.22, 0)
+		attTrail.Parent = target.Part
+		table.insert(created, attTrail)
+
+		local trail = Instance.new("Trail")
+		trail.Name = "GrindArcTrail"
+		trail.Attachment0 = att
+		trail.Attachment1 = attTrail
+		trail.Color = ColorSequence.new(palette.Core, palette.Primary)
+		trail.LightEmission = 1
+		trail.LightInfluence = 0
+		trail.FaceCamera = true
+		trail.Lifetime = 0.22
+		trail.MinLength = 0.08
+		trail.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		trail.Parent = target.Part
+		table.insert(created, trail)
 	end
 
 	_activeGrindVfx[casterUserId] = created
@@ -2418,6 +2441,20 @@ function CombatVfxController.Start(stateSyncRemote: RemoteEvent, vfxBroadcastRem
 
 			-- Karma-synced PoleKarmaGlow tinting & active ride pulse
 			local polePalette = getPalette(getLocalKarmaAlignment())
+			local localPlayer = Players.LocalPlayer
+			if localPlayer then
+				local localGrind = _activeGrindVfx[localPlayer.UserId]
+				if localGrind then
+					local grindSeq = ColorSequence.new(polePalette.Core, polePalette.Primary)
+					for _, inst in localGrind do
+						if inst:IsA("ParticleEmitter") or inst:IsA("Trail") then
+							inst.Color = grindSeq
+						elseif inst:IsA("PointLight") then
+							inst.Color = polePalette.Light
+						end
+					end
+				end
+			end
 			local ridePulse = 0.5 + 0.5 * math.sin(now * 16)
 			for _, glowInst in CollectionService:GetTagged(CombatConfig.PoleRide.GlowTag) do
 				if glowInst:IsA("BasePart") and glowInst:IsDescendantOf(workspace) then

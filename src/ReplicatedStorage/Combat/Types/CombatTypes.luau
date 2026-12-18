@@ -433,6 +433,11 @@ export type AnimationsConfig = {
 	LedgeShimmyLeft: string,
 	LedgeShimmyRight: string,
 	LedgeMantle: string,
+	RailSlideEnter: string,
+	RailSlideLoop: string,
+	RailSlideLeanLeft: string,
+	RailSlideLeanRight: string,
+	RailSlideJump: string,
 }
 
 export type AmpEquipConfig = {
