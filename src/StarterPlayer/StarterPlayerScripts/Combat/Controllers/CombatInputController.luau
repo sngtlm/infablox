@@ -505,6 +505,9 @@ local function stopGrinding(exitVelocity: Vector3?, sendRemote: boolean)
 	if sendRemote then
 		sendActionRequest("GrindStop", false)
 	end
+	if lp then
+		CombatVfxController.StopGrindVfx(lp.UserId)
+	end
 end
 
 local function releaseLedge(cooldownSec: number)
@@ -525,6 +528,7 @@ local function releaseLedge(cooldownSec: number)
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
+		lp:SetAttribute("LedgeReachDir", 0)
 	end
 end
 
@@ -581,6 +585,7 @@ local function performLedgeHopUp(root: BasePart)
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
+		lp:SetAttribute("LedgeReachDir", 0)
 		lp:SetAttribute("IsLedgeJumping", true)
 		lp:SetAttribute("LedgeJumpTrigger", _ledgeJumpTriggerCount)
 	end
@@ -617,6 +622,7 @@ local function performLedgeSideHop(root: BasePart, sideDir: number)
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
+		lp:SetAttribute("LedgeReachDir", 0)
 		lp:SetAttribute("IsLedgeJumping", true)
 		lp:SetAttribute("LedgeJumpTrigger", _ledgeJumpTriggerCount)
 	end
@@ -666,6 +672,7 @@ local function startLedgeJumpWindup(character: Model, allowSideHop: boolean)
 	if lp then
 		lp:SetAttribute("IsLedgeWindingUp", true)
 		lp:SetAttribute("LedgeShimmyDir", 0)
+		lp:SetAttribute("LedgeReachDir", 0)
 	end
 end
 
@@ -692,6 +699,7 @@ local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
+		lp:SetAttribute("LedgeReachDir", 0)
 		lp:SetAttribute("IsMantling", true)
 	end
 end
@@ -875,6 +883,7 @@ local function tryManualLedgeGrab(): boolean
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("IsLedgeJumping", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
+		lp:SetAttribute("LedgeReachDir", 0)
 	end
 	root.AssemblyLinearVelocity = Vector3.zero
 	return true
@@ -1164,6 +1173,7 @@ end
 local function resetMovement()
 	local player = Players.LocalPlayer
 	player:SetAttribute("IsSprinting", false)
+	player:SetAttribute("LedgeReachDir", 0)
 	player:SetAttribute("LastWallJumpTime", nil)
 	local humanoid, speed = _speedHumanoid, _originalSpeed
 	if humanoid and humanoid.Parent and speed and humanoid.WalkSpeed > 0 then
@@ -1407,7 +1417,67 @@ local function onTraversalHeartbeat(dt: number)
 			_shimmyVel = 0
 		end
 
-		local activeShimmyDir = if shimmyInput ~= 0 then shimmyInput elseif math.abs(_shimmyVel) > 1.5 then math.sign(_shimmyVel) else 0
+		local reachDir = 0
+		local rightVecReach = (-_ledgeWallNormal):Cross(Vector3.yAxis)
+		if shimmyInput ~= 0 and _currentLedgePart and _currentLedgePart.Parent and rightVecReach.Magnitude > 1e-3 then
+			local unitRight = rightVecReach.Unit
+			local axisSign = if unitRight:Dot(_ledgeWidthAxis) >= 0 then 1 else -1
+			local margin = math.min(0.45, math.max(0.05, _ledgeHalfWidth - 0.1))
+			local maxT = _ledgeHalfWidth - margin
+			local signedEdgeT = _ledgeLateralT * axisSign
+			local distToTargetEdge = if shimmyInput > 0 then (maxT - signedEdgeT) else (signedEdgeT + maxT)
+			if distToTargetEdge <= 0.6 then
+				local lateralDir = unitRight * shimmyInput
+				local overlapParams = OverlapParams.new()
+				overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+				overlapParams.FilterDescendantsInstances = { character }
+				local queryCenter = _ledgeTopPos + lateralDir * 6.0 - _ledgeWallNormal * 0.6
+				local queryCf = CFrame.lookAt(queryCenter, queryCenter - _ledgeWallNormal)
+				local candidates = workspace:GetPartBoundsInBox(queryCf, Vector3.new(12.0, 5.2, 4.8), overlapParams)
+				local poleTag = CombatConfig.PoleRide.Tag
+				for _, part in candidates do
+					if part == _currentLedgePart then
+						continue
+					end
+					local rel = Vector3.new(part.Position.X - _ledgeTopPos.X, 0, part.Position.Z - _ledgeTopPos.Z)
+					if rel:Dot(lateralDir) <= 0.5 then
+						continue
+					end
+					local isClimb = CollectionService:HasTag(part, "ClimbLedge")
+					local isPole = CollectionService:HasTag(part, poleTag)
+					if not isPole then
+						local anc: Instance? = part.Parent
+						while anc and anc ~= workspace do
+							if CollectionService:HasTag(anc, poleTag) then
+								isPole = true
+								break
+							end
+							anc = anc.Parent
+						end
+					end
+					if isClimb then
+						local candTopY = part.Position.Y + (part.Size.Y * 0.5)
+						if math.abs(candTopY - _ledgeTopPos.Y) <= 3.5 then
+							reachDir = shimmyInput
+							break
+						end
+					elseif isPole then
+						reachDir = shimmyInput
+						break
+					end
+				end
+			end
+		end
+
+		if lp and lp:GetAttribute("LedgeReachDir") ~= reachDir then
+			lp:SetAttribute("LedgeReachDir", reachDir)
+		end
+
+		local activeShimmyDir = if reachDir ~= 0
+			then 0
+			elseif shimmyInput ~= 0 then shimmyInput
+			elseif math.abs(_shimmyVel) > 1.5 then math.sign(_shimmyVel)
+			else 0
 		if lp and lp:GetAttribute("LedgeShimmyDir") ~= activeShimmyDir then
 			lp:SetAttribute("LedgeShimmyDir", activeShimmyDir)
 		end
@@ -1476,7 +1546,7 @@ local function onTraversalHeartbeat(dt: number)
 		local railPoint = rail.Position + axis * _grindT
 		-- Flush boot soles cleanly onto the top surface of the thin 0.14-stud tramway contact wire
 		local wireTopOffset = rail.Size.Y * 0.5
-		local rideHeight = humanoid.HipHeight + (root.Size.Y * 0.5) + wireTopOffset - 0.04
+		local rideHeight = humanoid.HipHeight + (root.Size.Y * 0.5) + wireTopOffset + 0.04
 		local targetPos = railPoint + Vector3.new(0, rideHeight, 0)
 
 		local leanDir = getHeldLateralInput()
@@ -1542,6 +1612,7 @@ local function onTraversalHeartbeat(dt: number)
 
 			if lp then
 				lp:SetAttribute("IsGrinding", true)
+				CombatVfxController.StartGrindVfx(lp.UserId)
 			end
 			local remote = _actionRemote
 			if remote then

@@ -1595,6 +1595,14 @@ local function startGrindVfx(casterUserId: number, alignment: KarmaAlignment?)
 	_activeGrindVfx[casterUserId] = created
 end
 
+function CombatVfxController.StartGrindVfx(casterUserId: number)
+	startGrindVfx(casterUserId, getLocalKarmaAlignment())
+end
+
+function CombatVfxController.StopGrindVfx(casterUserId: number)
+	cleanupGrindVfx(casterUserId)
+end
+
 local function spawnIonicVortexVfx(
 	projectileId: number,
 	origin: Vector3,

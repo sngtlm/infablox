@@ -72,6 +72,8 @@ local PARKOUR_KEYS = {
 	"LedgeJumpUp",
 	"LedgeShimmyLeft",
 	"LedgeShimmyRight",
+	"LedgeReachLeft",
+	"LedgeReachRight",
 	"LedgeMantle",
 	"RailSlideEnter",
 	"RailSlideLoop",
@@ -84,6 +86,8 @@ local PARKOUR_LOOPED: { [string]: boolean } = {
 	LedgeHangIdle = true,
 	LedgeShimmyLeft = true,
 	LedgeShimmyRight = true,
+	LedgeReachLeft = true,
+	LedgeReachRight = true,
 	LedgeJumpCoil = false,
 	LedgeJumpUp = false,
 	LedgeMantle = false,
@@ -98,6 +102,8 @@ local PARKOUR_FADE: { [string]: number } = {
 	LedgeHangIdle = 0.14,
 	LedgeShimmyLeft = 0.12,
 	LedgeShimmyRight = 0.12,
+	LedgeReachLeft = 0.12,
+	LedgeReachRight = 0.12,
 	LedgeJumpCoil = 0.10,
 	LedgeJumpUp = 0.10,
 	LedgeMantle = 0.10,
@@ -127,6 +133,8 @@ local function registerCustomAnimations()
 		"LedgeJumpUp",
 		"LedgeShimmyLeft",
 		"LedgeShimmyRight",
+		"LedgeReachLeft",
+		"LedgeReachRight",
 		"LedgeMantle",
 		"RailSlideEnter",
 		"RailSlideLoop",
@@ -1125,10 +1133,16 @@ local function onPreSimulation(dt: number)
 			local playedCustom = playParkourTrack(character, rig.Animator, railKey)
 			if playedCustom then
 				restoreRig(rig)
-				if state.AimWeight > 0.01 then
-					local aimOffsets = newIdentityOffsets()
-					accumulateAimStance(rig, aimOffsets, state.AimWeight, if isLocal then localPitch else 0)
-					applyOffsetsToRig(rig, aimOffsets)
+				local pitch = if isLocal then localPitch else 0
+				if state.AimWeight > 0.01 or state.Action == "Bolt" then
+					local upperOffsets = newIdentityOffsets()
+					if state.AimWeight > 0.01 then
+						accumulateAimStance(rig, upperOffsets, state.AimWeight, pitch)
+					end
+					if state.Action == "Bolt" then
+						accumulateBoltRecoil(rig, upperOffsets, now - state.ActionStart, state.ActionDuration, pitch)
+					end
+					applyOffsetsToRig(rig, upperOffsets)
 				end
 				if character:GetAttribute("CombatAnimPose") ~= railKey then
 					character:SetAttribute("CombatAnimPose", railKey)
@@ -1149,9 +1163,12 @@ local function onPreSimulation(dt: number)
 			local mantling = localPlayer:GetAttribute("IsMantling") == true
 			local windingUp = localPlayer:GetAttribute("IsLedgeWindingUp") == true
 			local shimmyDir = localPlayer:GetAttribute("LedgeShimmyDir")
+			local reachDir = localPlayer:GetAttribute("LedgeReachDir")
 			local parkourKey = if mantling
 				then "LedgeMantle"
 				elseif windingUp then "LedgeJumpCoil"
+				elseif reachDir == -1 then "LedgeReachLeft"
+				elseif reachDir == 1 then "LedgeReachRight"
 				elseif shimmyDir == -1 then "LedgeShimmyLeft"
 				elseif shimmyDir == 1 then "LedgeShimmyRight"
 				else "LedgeHangIdle"
