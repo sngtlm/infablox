@@ -16,7 +16,19 @@ The InfaBlox model lives in `Workspace.CityBlockout.Buildings.FrenchQuarterCorne
 3. Run the entire installer in the Studio command bar. It replaces that raw import with the organized model. It refuses to overwrite an existing FrenchQuarterCorner.
 4. Check the signs, stone trim, balcony floors and collision before saving. The Studio pass uses built-in materials, editable SurfaceGui lettering and anchored collision parts. Visible ironwork is nonblocking.
 
-## Traversal checks
+## West ride wall
+
+`WestWall.jpg` shows the finished Studio instance. The base Blender scene and importer above still contain all four window elevations.
+
+1. On a fresh build, run `../LightningRidePole/Install.luau` once to create the reusable pole and a single front mount. Skip this step when the front mount already exists.
+2. Insert model `120071178322868` into Workspace. Select only its root and run `WestWall.luau` in Edit mode. It uses the inserted model as a mesh source, then removes that temporary import. The existing building supplies the final materials and transforms.
+3. Check the single west mount at X −91, Z −73. The seven plates intersect the masonry. The bottom, top and launch attachments sit at 3.5, 42.88 and 44.12 studs.
+
+`export_windows.py` regenerates `RetainedWindows.glb` in Blender from the existing tier-adjusted scene. It rejects any cut crossing an edge. The two storefront-only meshes stay in Studio unchanged. The remaining 13 batches keep only front, east and rear triangles.
+
+The migration removes 12 west sills and 12 west lintels, preserving the incoming tag policy on the other sides. InfaBlox had tagged lintels and now has 40 tagged sills, 40 tagged lintels and 12 tagged parapets. The original base installer tags only sills and parapets, so a fresh rebuild without lintel tags ends with 52 tags.
+
+## Base template traversal checks
 
 Use the GLB as an import template. The installer applies the final transforms in Studio. The editable Blender scene already has them applied.
 

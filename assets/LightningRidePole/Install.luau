@@ -336,17 +336,11 @@ for key,y in {PoleBottom=3.5,PoleTop=42.88,LaunchPoint=44.12} do
  a.CFrame=shaft.CFrame:ToObjectSpace(CFrame.lookAlong(Vector3.new(0,y,-1.34),aim,Vector3.zAxis))
  a.Parent=shaft
 end
-local placements={
- Front=CFrame.new(-83.5,0,-55)*CFrame.Angles(0,math.pi,0),
- Rear=CFrame.new(-74,0,-91),
- West=CFrame.new(-91,0,-73)*CFrame.Angles(0,math.pi/2,0)
-}
+-- Rebuild the single front mount expected by FrenchQuarterCorner/WestWall.luau.
 model.Parent=assets
-for side,cf in placements do
- local clone=model:Clone()
- clone:SetAttribute("Wall",side)
- clone:PivotTo(cf)
- clone.Parent=building
-end
-game:GetService("ChangeHistoryService"):SetWaypoint("Mount Lightning Ride conduits")
+local clone=model:Clone()
+clone:SetAttribute("Wall","Front")
+clone:PivotTo(CFrame.new(-83.5,0,-55)*CFrame.Angles(0,math.pi,0))
+clone.Parent=building
+game:GetService("ChangeHistoryService"):SetWaypoint("Mount single Lightning Ride conduit")
 return #data.parts
