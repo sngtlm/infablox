@@ -1259,9 +1259,8 @@ local function tryWallJump()
 	_parkourCooldownUntil = math.max(_parkourCooldownUntil, now + cfg.WallJumpCooldown)
 	stopThrusters(true)
 	local normal = Vector3.new(hit.Normal.X, 0, hit.Normal.Z).Unit
-	local along = Vector3.yAxis:Cross(normal)
+	-- Grounded push-off + subtle upward pop with zero horizontal momentum carry-over.
 	root.AssemblyLinearVelocity = normal * cfg.WallJumpPushVelocity + Vector3.yAxis * cfg.WallJumpUpVelocity
-		+ along * move:Dot(along) * cfg.WallJumpAlongVelocity
 	player:SetAttribute("LastWallJumpTime", now)
 	CombatVfxController.PlayWallJump(character, hit.Position, hit.Normal)
 	CombatSfxController.PlayWallJump(hit.Position)
