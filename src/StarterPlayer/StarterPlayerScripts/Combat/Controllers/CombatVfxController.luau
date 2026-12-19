@@ -1724,7 +1724,10 @@ local function startKineticGrabVfx(casterUserId: number, targetPart: BasePart, a
 		return
 	end
 
-	local hand: BasePart? = (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	local useLeft = player ~= nil and player:GetAttribute("ClimbAimSide") == -1
+	local hand: BasePart? = if useLeft
+		then (character:FindFirstChild("LeftHand") or character:FindFirstChild("Left Arm") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+		else (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if not hand or not hand:IsA("BasePart") then
 		return
 	end
@@ -1974,8 +1977,11 @@ local function renderLightningTetherVfx(casterUserId: number, hitPosition: Vecto
 	discharge(hitPosition, Vector3.yAxis, FX.TetherRadius, palette, false)
 	local player = Players:GetPlayerByUserId(casterUserId)
 	local character = if player then player.Character else nil
+	local useLeft = player ~= nil and player:GetAttribute("ClimbAimSide") == -1
 	local hand: BasePart? = if character
-		then (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+		then (if useLeft
+			then (character:FindFirstChild("LeftHand") or character:FindFirstChild("Left Arm") or character:FindFirstChild("HumanoidRootPart"))
+			else (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm") or character:FindFirstChild("HumanoidRootPart"))) :: BasePart?
 		else nil
 	if not hand or not hand:IsA("BasePart") then
 		return

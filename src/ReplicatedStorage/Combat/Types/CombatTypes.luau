@@ -434,6 +434,8 @@ export type AnimationsConfig = {
 	LedgeShimmyRight: string,
 	LedgeReachLeft: string,
 	LedgeReachRight: string,
+	LedgeAimLeft: string,
+	LedgeAimRight: string,
 	LedgeMantle: string,
 	RailSlideEnter: string,
 	RailSlideLoop: string,

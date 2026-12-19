@@ -18,6 +18,7 @@ local CAMERA = require(ReplicatedStorage.Combat.Config.CombatConfig).Camera
 
 local _isAiming = false
 local _isDraining = false
+local _climbAimSide: number = 0
 local _windowFocused = true
 local _connections: { RBXScriptConnection } = {}
 local _isBound = false
@@ -76,12 +77,26 @@ function CombatCameraController.AddShake(intensity: number, duration: number)
 	end
 end
 
+local function setClimbAimSide(side: number)
+	if _climbAimSide == side then
+		return
+	end
+	_climbAimSide = side
+	local localPlayer = Players.LocalPlayer
+	if localPlayer then
+		localPlayer:SetAttribute("ClimbAimSide", side)
+	end
+end
+
 function CombatCameraController.SetAiming(aiming: boolean)
 	if _isAiming == aiming then
 		return
 	end
 
 	_isAiming = aiming
+	if not aiming then
+		setClimbAimSide(0)
+	end
 
 	local localPlayer = Players.LocalPlayer
 	if localPlayer then
@@ -159,17 +174,60 @@ local function onRenderStep(dt: number)
 	_slingshotPosOffset = _slingshotPosOffset:Lerp(targetSlingshotPos, 1 - math.exp(-slingPosRate * dt))
 	_slingshotFovOffset += (targetSlingshotFov - _slingshotFovOffset) * (1 - math.exp(-slingFovRate * dt))
 
-	local traversal = player:GetAttribute("IsGrinding") or player:GetAttribute("IsLedgeHanging")
-		or player:GetAttribute("IsMantling") or poleRiding
+	local isGrinding = player:GetAttribute("IsGrinding") == true
+	local isLedgeHanging = player:GetAttribute("IsLedgeHanging") == true
+	local isMantling = player:GetAttribute("IsMantling") == true
+	local traversal = isGrinding or isLedgeHanging or isMantling or poleRiding
 	local draining = _isDraining or player:GetAttribute("IsDraining") == true
 	local sprint = locked and player:GetAttribute("IsSprinting") == true
 	local targetFov, targetOffset = CAMERA.DefaultFov, CAMERA.DefaultOffset
 	if draining then
+		setClimbAimSide(0)
 		targetFov, targetOffset = CAMERA.DrainFov, CAMERA.DrainOffset
 	elseif _isAiming then
-		targetFov, targetOffset = CAMERA.AimFov, CAMERA.AimOffset
+		targetFov = CAMERA.AimFov
+		if isLedgeHanging and not isMantling and not isGrinding and camera then
+			local wallNormalAttr = player:GetAttribute("LedgeWallNormal")
+			local wallNormal: Vector3
+			if typeof(wallNormalAttr) == "Vector3" and wallNormalAttr.Magnitude > 1e-3 then
+				wallNormal = Vector3.new(wallNormalAttr.X, 0, wallNormalAttr.Z).Unit
+			elseif rootPart then
+				local back = Vector3.new(-rootPart.CFrame.LookVector.X, 0, -rootPart.CFrame.LookVector.Z)
+				wallNormal = if back.Magnitude > 1e-3 then back.Unit else Vector3.zAxis
+			else
+				wallNormal = Vector3.zAxis
+			end
+
+			local wallRightRaw = (-wallNormal):Cross(Vector3.yAxis)
+			local wallRight = if wallRightRaw.Magnitude > 1e-3 then wallRightRaw.Unit else Vector3.xAxis
+			local camFlatRaw = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+			local sideDot = if camFlatRaw.Magnitude > 1e-3 then camFlatRaw.Unit:Dot(wallRight) else 0
+			local deadzone = 0.1736 -- sin(10 deg) hysteresis deadzone
+
+			if _climbAimSide == 0 then
+				setClimbAimSide(if sideDot < -deadzone then -1 else 1)
+			elseif _climbAimSide == 1 and sideDot < -deadzone then
+				setClimbAimSide(-1)
+			elseif _climbAimSide == -1 and sideDot > deadzone then
+				setClimbAimSide(1)
+			end
+
+			local camRelPush = camera.CFrame:VectorToObjectSpace(wallNormal * 2.2)
+			targetOffset = Vector3.new(
+				CAMERA.AimOffset.X * _climbAimSide + camRelPush.X,
+				CAMERA.AimOffset.Y,
+				CAMERA.AimOffset.Z + camRelPush.Z
+			)
+		else
+			-- Grounded, airborne, or tram grinding: always standard right-shoulder offset (no swap)
+			setClimbAimSide(0)
+			targetOffset = CAMERA.AimOffset
+		end
 	elseif sprint then
+		setClimbAimSide(0)
 		targetFov, targetOffset = CAMERA.SprintFov, CAMERA.SprintOffset
+	else
+		setClimbAimSide(0)
 	end
 	if poleRiding then
 		targetFov = CAMERA.DefaultFov + 6
@@ -246,6 +304,7 @@ function CombatCameraController.Start(vfxRemote: RemoteEvent?, stateSyncRemote: 
 	if localPlayer then
 		localPlayer:SetAttribute("IsAiming", false)
 		localPlayer:SetAttribute("IsDraining", false)
+		localPlayer:SetAttribute("ClimbAimSide", 0)
 	end
 
 	_windowFocused = true

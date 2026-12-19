@@ -74,6 +74,8 @@ local PARKOUR_KEYS = {
 	"LedgeShimmyRight",
 	"LedgeReachLeft",
 	"LedgeReachRight",
+	"LedgeAimLeft",
+	"LedgeAimRight",
 	"LedgeMantle",
 	"RailSlideEnter",
 	"RailSlideLoop",
@@ -88,6 +90,8 @@ local PARKOUR_LOOPED: { [string]: boolean } = {
 	LedgeShimmyRight = true,
 	LedgeReachLeft = true,
 	LedgeReachRight = true,
+	LedgeAimLeft = true,
+	LedgeAimRight = true,
 	LedgeJumpCoil = false,
 	LedgeJumpUp = false,
 	LedgeMantle = false,
@@ -104,6 +108,8 @@ local PARKOUR_FADE: { [string]: number } = {
 	LedgeShimmyRight = 0.12,
 	LedgeReachLeft = 0.12,
 	LedgeReachRight = 0.12,
+	LedgeAimLeft = 0.14,
+	LedgeAimRight = 0.14,
 	LedgeJumpCoil = 0.10,
 	LedgeJumpUp = 0.10,
 	LedgeMantle = 0.10,
@@ -135,6 +141,8 @@ local function registerCustomAnimations()
 		"LedgeShimmyRight",
 		"LedgeReachLeft",
 		"LedgeReachRight",
+		"LedgeAimLeft",
+		"LedgeAimRight",
 		"LedgeMantle",
 		"RailSlideEnter",
 		"RailSlideLoop",
@@ -1140,7 +1148,8 @@ local function onPreSimulation(dt: number)
 						accumulateAimStance(rig, upperOffsets, state.AimWeight, pitch)
 					end
 					if state.Action == "Bolt" then
-						accumulateBoltRecoil(rig, upperOffsets, now - state.ActionStart, state.ActionDuration, pitch)
+						local boltProg = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
+						accumulateLightningRecoil(rig, upperOffsets, boltProg, pitch, state.AimWeight)
 					end
 					applyOffsetsToRig(rig, upperOffsets)
 				end
@@ -1164,9 +1173,12 @@ local function onPreSimulation(dt: number)
 			local windingUp = localPlayer:GetAttribute("IsLedgeWindingUp") == true
 			local shimmyDir = localPlayer:GetAttribute("LedgeShimmyDir")
 			local reachDir = localPlayer:GetAttribute("LedgeReachDir")
+			local isAimingLedge = localPlayer:GetAttribute("IsAiming") == true
+			local climbAimSide = if localPlayer:GetAttribute("ClimbAimSide") == -1 then -1 else 1
 			local parkourKey = if mantling
 				then "LedgeMantle"
 				elseif windingUp then "LedgeJumpCoil"
+				elseif isAimingLedge then (if climbAimSide == -1 then "LedgeAimLeft" else "LedgeAimRight")
 				elseif reachDir == -1 then "LedgeReachLeft"
 				elseif reachDir == 1 then "LedgeReachRight"
 				elseif shimmyDir == -1 then "LedgeShimmyLeft"
@@ -1176,6 +1188,43 @@ local function onPreSimulation(dt: number)
 			local playedCustom = playParkourTrack(character, rig.Animator, parkourKey)
 			if playedCustom then
 				restoreRig(rig)
+				if isAimingLedge and not mantling and not windingUp then
+					-- Procedural pitch & yaw tracking on Waist, Neck, and ONLY the active aiming arm
+					-- (opposite gripping arm stays untouched so it remains anchored to the sill)
+					local pitch = localPitch
+					local trackYaw = 0
+					local cam = workspace.CurrentCamera
+					local rootPart = character:FindFirstChild("HumanoidRootPart")
+					if cam and rootPart and rootPart:IsA("BasePart") then
+						local wallOutRaw = Vector3.new(-rootPart.CFrame.LookVector.X, 0, -rootPart.CFrame.LookVector.Z)
+						local charRightRaw = Vector3.new(rootPart.CFrame.RightVector.X, 0, rootPart.CFrame.RightVector.Z)
+						local camFlatRaw = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+						if wallOutRaw.Magnitude > 1e-3 and charRightRaw.Magnitude > 1e-3 and camFlatRaw.Magnitude > 1e-3 then
+							local rawYaw = math.atan2(-camFlatRaw.Unit:Dot(charRightRaw.Unit), camFlatRaw.Unit:Dot(wallOutRaw.Unit))
+							trackYaw = math.clamp(rawYaw, -math.rad(60), math.rad(60))
+						end
+					end
+
+					local recoilPitch = 0
+					local recoilElbow = 0
+					if state.Action == "Bolt" then
+						local p = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
+						local kick = math.sin(p * math.pi)
+						recoilPitch = math.rad(20) * kick
+						recoilElbow = math.rad(-14) * kick
+					end
+
+					local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
+					applyEntryOffset(rig.TorsoJoint, CFrame.Angles(pitch * 0.28, trackYaw * 0.42, 0), isThrottled)
+					applyEntryOffset(rig.Neck, CFrame.Angles(pitch * 0.42, trackYaw * 0.35, 0), isThrottled)
+					if climbAimSide == -1 then
+						applyEntryOffset(rig.LeftShoulder, CFrame.Angles(pitch * 0.72 + recoilPitch, trackYaw * 0.48, 0), isThrottled)
+						applyEntryOffset(rig.LeftElbow, CFrame.Angles(recoilElbow, 0, 0), isThrottled)
+					else
+						applyEntryOffset(rig.RightShoulder, CFrame.Angles(pitch * 0.72 + recoilPitch, trackYaw * 0.48, 0), isThrottled)
+						applyEntryOffset(rig.RightElbow, CFrame.Angles(recoilElbow, 0, 0), isThrottled)
+					end
+				end
 			else
 				applyAbsoluteLedgePose(rig, mantling, windingUp)
 			end

@@ -207,19 +207,23 @@ local function getLocalMuzzleOrigin(): Vector3?
 		return nil
 	end
 
-	local rightHand = character:FindFirstChild("RightHand")
-	if rightHand and rightHand:IsA("BasePart") then
-		return rightHand.Position
+	local useLeftHand = localPlayer ~= nil and localPlayer:GetAttribute("ClimbAimSide") == -1
+	local handName = if useLeftHand then "LeftHand" else "RightHand"
+	local armName = if useLeftHand then "Left Arm" else "Right Arm"
+	local hand = character:FindFirstChild(handName)
+	if hand and hand:IsA("BasePart") then
+		return hand.Position
 	end
 
-	local rightArm = character:FindFirstChild("Right Arm")
-	if rightArm and rightArm:IsA("BasePart") then
-		return (rightArm.CFrame * CFrame.new(0, -0.8, 0)).Position
+	local arm = character:FindFirstChild(armName)
+	if arm and arm:IsA("BasePart") then
+		return (arm.CFrame * CFrame.new(0, -0.8, 0)).Position
 	end
 
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then
-		return (root.CFrame * CFrame.new(1.2, 0.4, -0.8)).Position
+		local sideSign = if useLeftHand then -1 else 1
+		return (root.CFrame * CFrame.new(1.2 * sideSign, 0.4, -0.8)).Position
 	end
 
 	return nil
@@ -529,6 +533,8 @@ local function releaseLedge(cooldownSec: number)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
 		lp:SetAttribute("LedgeReachDir", 0)
+		lp:SetAttribute("ClimbAimSide", 0)
+		lp:SetAttribute("LedgeWallNormal", nil)
 	end
 end
 
@@ -586,6 +592,8 @@ local function performLedgeHopUp(root: BasePart)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
 		lp:SetAttribute("LedgeReachDir", 0)
+		lp:SetAttribute("ClimbAimSide", 0)
+		lp:SetAttribute("LedgeWallNormal", nil)
 		lp:SetAttribute("IsLedgeJumping", true)
 		lp:SetAttribute("LedgeJumpTrigger", _ledgeJumpTriggerCount)
 	end
@@ -623,6 +631,8 @@ local function performLedgeSideHop(root: BasePart, sideDir: number)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
 		lp:SetAttribute("LedgeReachDir", 0)
+		lp:SetAttribute("ClimbAimSide", 0)
+		lp:SetAttribute("LedgeWallNormal", nil)
 		lp:SetAttribute("IsLedgeJumping", true)
 		lp:SetAttribute("LedgeJumpTrigger", _ledgeJumpTriggerCount)
 	end
@@ -700,6 +710,8 @@ local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
 		lp:SetAttribute("LedgeReachDir", 0)
+		lp:SetAttribute("ClimbAimSide", 0)
+		lp:SetAttribute("LedgeWallNormal", nil)
 		lp:SetAttribute("IsMantling", true)
 	end
 end
@@ -884,6 +896,8 @@ local function tryManualLedgeGrab(): boolean
 		lp:SetAttribute("IsLedgeJumping", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
 		lp:SetAttribute("LedgeReachDir", 0)
+		lp:SetAttribute("ClimbAimSide", 0)
+		lp:SetAttribute("LedgeWallNormal", cand.WallNormal)
 	end
 	root.AssemblyLinearVelocity = Vector3.zero
 	return true
@@ -1174,6 +1188,8 @@ local function resetMovement()
 	local player = Players.LocalPlayer
 	player:SetAttribute("IsSprinting", false)
 	player:SetAttribute("LedgeReachDir", 0)
+	player:SetAttribute("ClimbAimSide", 0)
+	player:SetAttribute("LedgeWallNormal", nil)
 	player:SetAttribute("LastWallJumpTime", nil)
 	local humanoid, speed = _speedHumanoid, _originalSpeed
 	if humanoid and humanoid.Parent and speed and humanoid.WalkSpeed > 0 then
