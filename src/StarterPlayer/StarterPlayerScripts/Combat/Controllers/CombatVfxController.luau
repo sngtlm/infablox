@@ -406,7 +406,13 @@ local function cleanupDrainVfx(casterUserId: number)
 	end
 end
 
-local function startDrainVfx(casterUserId: number, fallbackOrigin: Vector3?, sourcePosition: Vector3?, targetPart: BasePart?)
+local function startDrainVfx(
+	casterUserId: number,
+	fallbackOrigin: Vector3?,
+	sourcePosition: Vector3?,
+	targetPart: BasePart?,
+	alignment: KarmaAlignment?
+)
 	cleanupDrainVfx(casterUserId)
 
 	local initialSourcePos = if targetPart and targetPart.Parent then targetPart.Position else sourcePosition
@@ -414,7 +420,9 @@ local function startDrainVfx(casterUserId: number, fallbackOrigin: Vector3?, sou
 		return
 	end
 
+	local palette = getPalette(alignment)
 	local casterPlayer = Players:GetPlayerByUserId(casterUserId)
+	local isClimbDraining = casterPlayer ~= nil and casterPlayer:GetAttribute("IsLedgeHanging") == true
 	local initialRightPos = (if casterPlayer then getCasterHandPosition(casterPlayer, true) else nil) or fallbackOrigin
 	if not initialRightPos then
 		return
@@ -429,29 +437,40 @@ local function startDrainVfx(casterUserId: number, fallbackOrigin: Vector3?, sou
 
 	local extraInstances: { Instance } = {}
 
-	local sourceAnchor = createVfxPart("SourceAnchor", Vector3.new(0.2, 0.2, 0.2), CFrame.new(initialSourcePos), BOLT_COLOR_OUTER, folder)
+	local sourceAnchor = createVfxPart("SourceAnchor", Vector3.new(0.2, 0.2, 0.2), CFrame.new(initialSourcePos), palette.Primary, folder)
 	sourceAnchor.Transparency = 1
 	local sourceAtt = Instance.new("Attachment")
 	sourceAtt.Name = "SourceAttachment"
 	sourceAtt.Parent = sourceAnchor
 
-	-- Dual Hand Energy Orbs
+	-- Hand Energy Orbs (one-handed climb drain focuses energy into the siphoning right hand)
 	local rightOrb = createHandEnergyOrb("RightHandOrb", initialRightPos, folder)
+	rightOrb.Core.Color = palette.Core
+	rightOrb.Outer.Color = palette.Primary
+	rightOrb.Light.Color = palette.Light
 	local leftOrb = createHandEnergyOrb("LeftHandOrb", initialLeftPos, folder)
+	leftOrb.Core.Color = palette.Core
+	leftOrb.Outer.Color = palette.Primary
+	leftOrb.Light.Color = palette.Light
+	if isClimbDraining then
+		leftOrb.Core.Transparency = 1
+		leftOrb.Outer.Transparency = 1
+		leftOrb.Light.Enabled = false
+	end
 
 	-- Torso anchor for secondary pull arc
-	local torsoAnchor = createVfxPart("TorsoAnchor", Vector3.new(0.2, 0.2, 0.2), CFrame.new(initialTorsoPos), BOLT_COLOR_OUTER, folder)
+	local torsoAnchor = createVfxPart("TorsoAnchor", Vector3.new(0.2, 0.2, 0.2), CFrame.new(initialTorsoPos), palette.Primary, folder)
 	torsoAnchor.Transparency = 1
 	local torsoAtt = Instance.new("Attachment")
 	torsoAtt.Name = "TorsoAttachment"
 	torsoAtt.Parent = torsoAnchor
 
-	-- Source-to-Player Arcs (Right Hand + Torso)
+	-- Source-to-Player Karma-Colored Arcs (Right Hand + Torso)
 	local outerBeam = Instance.new("Beam")
 	outerBeam.Name = "DrainOuterBeam"
 	outerBeam.Attachment0 = sourceAtt
 	outerBeam.Attachment1 = rightOrb.Att
-	outerBeam.Color = ColorSequence.new(BOLT_COLOR_OUTER, AMP_FINISHER_COLOR)
+	outerBeam.Color = ColorSequence.new(palette.Primary, palette.Secondary)
 	outerBeam.LightEmission = 1
 	outerBeam.LightInfluence = 0
 	outerBeam.FaceCamera = true
@@ -465,7 +484,7 @@ local function startDrainVfx(casterUserId: number, fallbackOrigin: Vector3?, sou
 	coreBeam.Name = "DrainCoreBeam"
 	coreBeam.Attachment0 = sourceAtt
 	coreBeam.Attachment1 = rightOrb.Att
-	coreBeam.Color = ColorSequence.new(BOLT_COLOR_CORE)
+	coreBeam.Color = ColorSequence.new(palette.Core)
 	coreBeam.LightEmission = 1
 	coreBeam.LightInfluence = 0
 	coreBeam.FaceCamera = true
@@ -479,7 +498,7 @@ local function startDrainVfx(casterUserId: number, fallbackOrigin: Vector3?, sou
 	torsoBeam.Name = "DrainTorsoBeam"
 	torsoBeam.Attachment0 = sourceAtt
 	torsoBeam.Attachment1 = torsoAtt
-	torsoBeam.Color = ColorSequence.new(BOLT_COLOR_OUTER)
+	torsoBeam.Color = ColorSequence.new(palette.Primary)
 	torsoBeam.LightEmission = 1
 	torsoBeam.LightInfluence = 0
 	torsoBeam.FaceCamera = true
@@ -503,8 +522,8 @@ local function startDrainVfx(casterUserId: number, fallbackOrigin: Vector3?, sou
 		local bodyHighlight = Instance.new("Highlight")
 		bodyHighlight.Name = "DrainBodyHighlight"
 		bodyHighlight.Adornee = character
-		bodyHighlight.FillColor = BOLT_COLOR_OUTER
-		bodyHighlight.OutlineColor = AMP_FINISHER_COLOR
+		bodyHighlight.FillColor = palette.Primary
+		bodyHighlight.OutlineColor = palette.Core
 		bodyHighlight.FillTransparency = 0.88
 		bodyHighlight.OutlineTransparency = 0.25
 		bodyHighlight.DepthMode = Enum.HighlightDepthMode.Occluded
@@ -2197,9 +2216,16 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 			renderLightningTetherVfx(payload.CasterUserId, payload.HitPosition, payload.KarmaAlignment)
 		end
 	elseif payload.ActionId == "DrainStart" then
-		startDrainVfx(payload.CasterUserId, payload.Origin, payload.SourcePosition, payload.TargetPart)
+		startDrainVfx(payload.CasterUserId, payload.Origin, payload.SourcePosition, payload.TargetPart, payload.KarmaAlignment)
 	elseif payload.ActionId == "DrainStop" then
 		cleanupDrainVfx(payload.CasterUserId)
+	elseif payload.ActionId == "AcDepleted" then
+		cleanupDrainVfx(payload.CasterUserId)
+		if payload.Origin then
+			local palette = getPalette(payload.KarmaAlignment)
+			discharge(payload.Origin, Vector3.yAxis, 3.2, palette, true)
+			renderLightningImpactVfx(payload.Origin, payload.KarmaAlignment)
+		end
 	elseif payload.ActionId == "ElectricExplosion" then
 		if payload.Origin then
 			renderElectricExplosionVfx(payload.Origin, payload.Radius or 16, payload.KarmaAlignment)

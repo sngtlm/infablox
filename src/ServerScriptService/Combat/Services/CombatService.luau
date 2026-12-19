@@ -218,13 +218,118 @@ local function getSourcePositionAndPart(source: Instance): (Vector3?, BasePart?)
 	return nil, nil
 end
 
+type DrainableAcState = {
+	Energy: number,
+	DepletedUntil: number,
+	GlowParts: { { Part: BasePart, Color: Color3, Material: Enum.Material } },
+	Lights: { { Light: Light, Enabled: boolean } },
+}
+local _acStates: { [Instance]: DrainableAcState } = {}
+
+local function findDrainableAcAncestor(inst: Instance?): Instance?
+	local acTag = CombatConfig.Drain.DrainableAcTag
+	local cur: Instance? = inst
+	while cur and cur ~= workspace do
+		if CollectionService:HasTag(cur, acTag) then
+			return cur
+		end
+		cur = cur.Parent
+	end
+	return nil
+end
+
+local function getOrCreateAcState(acUnit: Instance): DrainableAcState
+	local existing = _acStates[acUnit]
+	if existing then
+		return existing
+	end
+	local glowParts: { { Part: BasePart, Color: Color3, Material: Enum.Material } } = {}
+	local lights: { { Light: Light, Enabled: boolean } } = {}
+	for _, desc in acUnit:GetDescendants() do
+		if desc:IsA("BasePart") and (desc.Name == "GlowStrip" or desc.Material == Enum.Material.Neon) then
+			table.insert(glowParts, { Part = desc, Color = desc.Color, Material = desc.Material })
+		elseif desc:IsA("Light") then
+			table.insert(lights, { Light = desc, Enabled = desc.Enabled })
+		end
+	end
+	local created: DrainableAcState = {
+		Energy = CombatConfig.Drain.AcEnergyCapacity,
+		DepletedUntil = 0,
+		GlowParts = glowParts,
+		Lights = lights,
+	}
+	_acStates[acUnit] = created
+	return created
+end
+
+local function isAcDepleted(acUnit: Instance, now: number): boolean
+	local st = _acStates[acUnit]
+	return st ~= nil and now < st.DepletedUntil
+end
+
+local function depleteAcUnit(acUnit: Instance, casterUserId: number, popOrigin: Vector3, sourcePart: BasePart?)
+	local st = getOrCreateAcState(acUnit)
+	local cooldown = CombatConfig.Drain.AcRechargeCooldown
+	st.Energy = 0
+	st.DepletedUntil = os.clock() + cooldown
+	acUnit:SetAttribute("IsDepleted", true)
+	for _, gp in st.GlowParts do
+		if gp.Part.Parent then
+			gp.Part.Material = Enum.Material.SmoothPlastic
+			gp.Part.Color = Color3.fromRGB(28, 38, 44)
+		end
+	end
+	for _, lt in st.Lights do
+		if lt.Light.Parent then
+			lt.Light.Enabled = false
+		end
+	end
+
+	broadcastVfx({
+		CasterUserId = casterUserId,
+		ActionId = "AcDepleted",
+		Origin = popOrigin,
+		TargetPart = sourcePart,
+	})
+
+	task.delay(cooldown, function()
+		if not acUnit.Parent then
+			_acStates[acUnit] = nil
+			return
+		end
+		local cur = _acStates[acUnit]
+		if not cur then
+			return
+		end
+		cur.Energy = CombatConfig.Drain.AcEnergyCapacity
+		cur.DepletedUntil = 0
+		acUnit:SetAttribute("IsDepleted", false)
+		for _, gp in cur.GlowParts do
+			if gp.Part.Parent then
+				gp.Part.Material = gp.Material
+				gp.Part.Color = gp.Color
+			end
+		end
+		for _, lt in cur.Lights do
+			if lt.Light.Parent then
+				lt.Light.Enabled = lt.Enabled
+			end
+		end
+	end)
+end
+
 local function findClosestPowerSource(origin: Vector3, maxRange: number): (Instance?, BasePart?, Vector3?)
 	local closestInstance: Instance? = nil
 	local closestPart: BasePart? = nil
 	local closestPos: Vector3? = nil
 	local closestDist = maxRange
+	local now = os.clock()
 
 	for _, tagged in CollectionService:GetTagged(CombatConfig.Drain.SourceTag) do
+		local acAnc = findDrainableAcAncestor(tagged)
+		if acAnc and isAcDepleted(acAnc, now) then
+			continue
+		end
 		local pos, part = getSourcePositionAndPart(tagged)
 		if pos then
 			local dist = (pos - origin).Magnitude
@@ -1960,6 +2065,18 @@ local function handleDrainStart(player: Player, now: number)
 		return
 	end
 
+	local acUnit = findDrainableAcAncestor(sourceInstance)
+	local acState: DrainableAcState? = nil
+	if acUnit then
+		if isAcDepleted(acUnit, now) then
+			return
+		end
+		acState = getOrCreateAcState(acUnit)
+		if acState.Energy <= 0 then
+			return
+		end
+	end
+
 	PlayerCombatState.SetCooldown(player, "DrainStart", drainConfig.Cooldown, now)
 	PlayerCombatState.SetActionState(player, "Draining")
 
@@ -2004,10 +2121,29 @@ local function handleDrainStart(player: Player, now: number)
 				break
 			end
 
-			local newEnergy = PlayerCombatState.RestoreEnergy(player, energyPerTick)
-			if newEnergy >= currentState.MaxEnergy then
-				endDrain(player, true)
-				break
+			if acUnit and acState then
+				if isAcDepleted(acUnit, os.clock()) or acState.Energy <= 0 then
+					endDrain(player, true)
+					break
+				end
+				local grant = math.min(energyPerTick, acState.Energy)
+				acState.Energy = math.max(0, acState.Energy - grant)
+				local newEnergy = PlayerCombatState.RestoreEnergy(player, grant)
+				if acState.Energy <= 0 then
+					depleteAcUnit(acUnit, player.UserId, currentSourcePos, sourcePart)
+					endDrain(player, true)
+					break
+				end
+				if newEnergy >= currentState.MaxEnergy then
+					endDrain(player, true)
+					break
+				end
+			else
+				local newEnergy = PlayerCombatState.RestoreEnergy(player, energyPerTick)
+				if newEnergy >= currentState.MaxEnergy then
+					endDrain(player, true)
+					break
+				end
 			end
 		end
 

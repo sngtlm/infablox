@@ -56,6 +56,7 @@ export type VfxEventId =
 	| "KineticGrabEnd"
 	| "BlastShardCollected"
 	| "ElectricExplosion"
+	| "AcDepleted"
 
 export type CombatStateSnapshot = {
 	AmpEquipped: boolean,
@@ -139,6 +140,10 @@ export type DrainConfig = {
 	Cooldown: number,
 	TickInterval: number,
 	SourceTag: string,
+	DrainableAcTag: string,
+	ClimbDrainRange: number,
+	AcEnergyCapacity: number,
+	AcRechargeCooldown: number,
 }
 
 export type StaggerConfig = {
@@ -287,12 +292,14 @@ export type ParkourConfig = {
 	MantleDuration: number,
 	LedgeHopUpVelocity: number,
 	LedgeJumpUpVelocity: number,
+	LedgeJumpGravityScale: number,
 	LedgeHopCooldown: number,
 	LedgeJumpWindup: number,
 	LedgeSideHopWindup: number,
 	LedgeSideHopVelocity: number,
 	LedgeSideHopUpVelocity: number,
 	LedgeGrabSettleTime: number,
+	NarrowLedgeMaxWidth: number,
 	ShimmySpeed: number,
 }
 
@@ -396,6 +403,7 @@ export type AudioConfig = {
 	LightningCast: SoundSpec,
 	LightningImpact: SoundSpec,
 	WallJump: SoundSpec,
+	LedgeGrab: SoundSpec,
 	AmpSwing1: SoundSpec,
 	AmpSwing2: SoundSpec,
 	AmpSwing3: SoundSpec,

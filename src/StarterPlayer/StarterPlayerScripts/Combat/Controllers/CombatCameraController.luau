@@ -36,6 +36,7 @@ local _shakeElapsed = 0
 local _lastParkourRootY: number? = nil
 local _parkourVertLag: number = 0
 local _lastPoleLaunchTrigger: number = 0
+local _lastLedgeGrabTrigger: number = 0
 local _slingshotActive: boolean = false
 local _slingshotElapsed: number = 0
 local _slingshotWhipped: boolean = false
@@ -145,6 +146,13 @@ local function onRenderStep(dt: number)
 		_slingshotActive = true
 		_slingshotElapsed = 0
 		_slingshotWhipped = false
+	end
+
+	local ledgeGrabTrigger = player:GetAttribute("LedgeGrabTrigger")
+	if type(ledgeGrabTrigger) == "number" and ledgeGrabTrigger ~= _lastLedgeGrabTrigger then
+		_lastLedgeGrabTrigger = ledgeGrabTrigger
+		CombatCameraController.AddShake(0.18, 0.12)
+		_parkourVertLag = math.clamp(_parkourVertLag - 0.65, -1.8, 1.8)
 	end
 
 	-- Two-phase weighted "Slingshot" launch camera effect

@@ -832,6 +832,11 @@ local function onVfxBroadcast(payload: VfxBroadcastPayload)
 		startDrainSound(payload.CasterUserId, payload.Origin)
 	elseif payload.ActionId == "DrainStop" then
 		stopDrainSound(payload.CasterUserId, false)
+	elseif payload.ActionId == "AcDepleted" then
+		stopDrainSound(payload.CasterUserId, true)
+		if payload.Origin then
+			playOneShot(audio.LightningImpact, "AcDepleted", payload.CasterUserId, nil, payload.Origin)
+		end
 	end
 end
 
@@ -931,6 +936,10 @@ end
 
 function CombatSfxController.PlayWallJump(position: Vector3)
 	playOneShot(CombatConfig.Audio.WallJump, "WallJump", Players.LocalPlayer.UserId, nil, position)
+end
+
+function CombatSfxController.PlayLedgeGrab(position: Vector3)
+	playOneShot(CombatConfig.Audio.LedgeGrab, "LedgeGrab", Players.LocalPlayer.UserId, nil, position)
 end
 
 function CombatSfxController.PlayLocalLightningCast(origin: Vector3?)

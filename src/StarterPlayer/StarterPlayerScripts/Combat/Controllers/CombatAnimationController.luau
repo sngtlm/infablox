@@ -1354,7 +1354,37 @@ local function onPreSimulation(dt: number)
 			local playedCustom = playParkourTrack(character, rig.Animator, parkourKey)
 			if playedCustom then
 				restoreRig(rig)
-				if (isAimingLedge or state.Action == "LightningBolt") and not mantling and not windingUp then
+				local isDrainingLedge = state.Action == "Drain" or localPlayer:GetAttribute("IsDraining") == true
+				local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
+
+				-- Brief tactile catch dip on ledge latch to sell mass absorption
+				local lastGrabTime = localPlayer:GetAttribute("LastLedgeGrabTime")
+				if type(lastGrabTime) == "number" and not mantling and not windingUp then
+					local grabElapsed = now - lastGrabTime
+					if grabElapsed >= 0 and grabElapsed < 0.18 then
+						local dip = math.sin((grabElapsed / 0.18) * math.pi)
+						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.rad(-10) * dip, 0, 0), isThrottled)
+						applyEntryOffset(rig.RightElbow, CFrame.Angles(math.rad(14) * dip, 0, 0), isThrottled)
+						applyEntryOffset(rig.LeftElbow, CFrame.Angles(math.rad(14) * dip, 0, 0), isThrottled)
+					end
+				end
+
+				if isDrainingLedge and not mantling and not windingUp then
+					-- One-handed climb drain brace: left hand stays firmly gripping the ledge/AC,
+					-- right arm reaches into the AC housing with electric siphon tremor
+					local tremorX = math.sin(now * 44) * math.rad(4.5)
+					local tremorZ = math.cos(now * 37) * math.rad(4.0)
+					if rig.IsR15 then
+						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.rad(-10), math.rad(-20), 0), isThrottled)
+						applyEntryOffset(rig.Neck, CFrame.Angles(math.rad(-14), math.rad(18), 0), isThrottled)
+						applyEntryAbsolute(rig.RightShoulder, CFrame.Angles(math.rad(72) + tremorX, math.rad(-18), math.rad(16) + tremorZ), 1, isThrottled)
+						applyEntryAbsolute(rig.RightElbow, CFrame.Angles(math.rad(28) + tremorX * 0.5, 0, 0), 1, isThrottled)
+					end
+					if character:GetAttribute("CombatAnimPose") ~= "LedgeDrain" then
+						character:SetAttribute("CombatAnimPose", "LedgeDrain")
+					end
+					continue
+				elseif (isAimingLedge or state.Action == "LightningBolt") and not mantling and not windingUp then
 					-- Direct 3D world-space reticle aim solver for Waist, Neck (Head), and ONLY the active aiming arm
 					-- (opposite gripping arm stays completely untouched so it remains locked to the sill)
 					local targetPitch = localPitch

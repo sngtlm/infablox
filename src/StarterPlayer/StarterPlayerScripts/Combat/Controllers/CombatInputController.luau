@@ -66,7 +66,9 @@ local _grabSnapElapsed: number = 1
 local _shimmyVel: number = 0
 local _shimmyPhase: number = 0
 local _ledgeJumpTriggerCount: number = 0
+local _ledgeGrabTriggerCount: number = 0
 local _ledgeJumpingUntil: number = 0
+local _isNarrowLedge: boolean = false
 local _debugShimmyOverride: number = 0
 local _parkourCooldownUntil: number = 0
 local _minLedgeGrabY: number? = nil
@@ -530,6 +532,9 @@ local function releaseLedge(cooldownSec: number)
 	_parkourCooldownUntil = now + cooldownSec
 	local lp = Players.LocalPlayer
 	if lp then
+		if lp:GetAttribute("IsDraining") == true then
+			sendActionRequest("DrainStop", false)
+		end
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
@@ -589,6 +594,9 @@ local function performLedgeHopUp(root: BasePart)
 
 	local lp = Players.LocalPlayer
 	if lp then
+		if lp:GetAttribute("IsDraining") == true then
+			sendActionRequest("DrainStop", false)
+		end
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
@@ -628,6 +636,9 @@ local function performLedgeSideHop(root: BasePart, sideDir: number)
 
 	local lp = Players.LocalPlayer
 	if lp then
+		if lp:GetAttribute("IsDraining") == true then
+			sendActionRequest("DrainStop", false)
+		end
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
@@ -713,6 +724,9 @@ local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 
 	local lp = Players.LocalPlayer
 	if lp then
+		if lp:GetAttribute("IsDraining") == true then
+			sendActionRequest("DrainStop", false)
+		end
 		lp:SetAttribute("IsLedgeHanging", false)
 		lp:SetAttribute("IsLedgeWindingUp", false)
 		lp:SetAttribute("LedgeShimmyDir", 0)
@@ -811,8 +825,9 @@ local function computeLedgeFromPart(
 	end
 
 	local topY = part.Position.Y + (part.Size.Y * 0.5)
+	local isNarrow = (halfWidth * 2) <= CombatConfig.Parkour.NarrowLedgeMaxWidth
 	local margin = math.min(0.45, math.max(0.05, halfWidth - 0.1))
-	local lateralT = math.clamp(relXZ:Dot(widthAxis), -halfWidth + margin, halfWidth - margin)
+	local lateralT = if isNarrow then 0 else math.clamp(relXZ:Dot(widthAxis), -halfWidth + margin, halfWidth - margin)
 	local edgePos = Vector3.new(part.Position.X, topY, part.Position.Z) + widthAxis * lateralT + flatNormal * halfDepth
 	local hangPos = Vector3.new(edgePos.X, topY - 1.35, edgePos.Z) + flatNormal * 1.15
 	if character then
@@ -907,6 +922,7 @@ local function applyGrabbedCandidate(cand: LedgeCandidate, root: BasePart, now: 
 	_ledgeHalfWidth = cand.HalfWidth
 	_ledgeLateralT = cand.LateralT
 	_ledgeDepthHalf = cand.DepthHalf
+	_isNarrowLedge = (cand.HalfWidth * 2) <= CombatConfig.Parkour.NarrowLedgeMaxWidth
 	_grabSnapStartPos = root.Position
 	_grabSnapElapsed = 0
 	_shimmyVel = 0
@@ -957,6 +973,7 @@ local function tryManualLedgeGrab(): boolean
 	_thrusterElapsed = 0
 	_thrusterExhausted = false
 	applyGrabbedCandidate(cand, root, now)
+	_ledgeGrabTriggerCount += 1
 
 	if lp then
 		lp:SetAttribute("IsLedgeHanging", true)
@@ -966,7 +983,10 @@ local function tryManualLedgeGrab(): boolean
 		lp:SetAttribute("LedgeReachDir", 0)
 		lp:SetAttribute("ClimbAimSide", 0)
 		lp:SetAttribute("LedgeWallNormal", cand.WallNormal)
+		lp:SetAttribute("LedgeGrabTrigger", _ledgeGrabTriggerCount)
+		lp:SetAttribute("LastLedgeGrabTime", now)
 	end
+	CombatSfxController.PlayLedgeGrab(cand.TopPos)
 	root.AssemblyLinearVelocity = Vector3.zero
 	return true
 end
@@ -1494,8 +1514,11 @@ local function onTraversalHeartbeat(dt: number)
 		end
 
 		local aimingWhileHanging = isAimingDownSights()
-		local shimmyInput = if aimingWhileHanging then 0 else getHeldLateralInput()
-		if aimingWhileHanging then
+		local drainingWhileHanging = lp ~= nil and lp:GetAttribute("IsDraining") == true
+		local heldLateral = getHeldLateralInput()
+		local lockShimmy = aimingWhileHanging or drainingWhileHanging or _isNarrowLedge
+		local shimmyInput = if lockShimmy then 0 else heldLateral
+		if lockShimmy then
 			_shimmyVel = 0
 		else
 			local targetVel = shimmyInput * parkourCfg.ShimmySpeed
@@ -1508,15 +1531,18 @@ local function onTraversalHeartbeat(dt: number)
 
 		local reachDir = 0
 		local rightVecReach = (-_ledgeWallNormal):Cross(Vector3.yAxis)
-		if not aimingWhileHanging and shimmyInput ~= 0 and _currentLedgePart and _currentLedgePart.Parent and rightVecReach.Magnitude > 1e-3 then
+		if not aimingWhileHanging and not drainingWhileHanging and heldLateral ~= 0 and _currentLedgePart and _currentLedgePart.Parent and rightVecReach.Magnitude > 1e-3 then
 			local unitRight = rightVecReach.Unit
 			local axisSign = if unitRight:Dot(_ledgeWidthAxis) >= 0 then 1 else -1
 			local margin = math.min(0.45, math.max(0.05, _ledgeHalfWidth - 0.1))
 			local maxT = _ledgeHalfWidth - margin
 			local signedEdgeT = _ledgeLateralT * axisSign
-			local distToTargetEdge = if shimmyInput > 0 then (maxT - signedEdgeT) else (signedEdgeT + maxT)
+			local distToTargetEdge = if _isNarrowLedge
+				then 0
+				elseif heldLateral > 0 then (maxT - signedEdgeT)
+				else (signedEdgeT + maxT)
 			if distToTargetEdge <= 0.6 then
-				local lateralDir = unitRight * shimmyInput
+				local lateralDir = unitRight * heldLateral
 				local overlapParams = OverlapParams.new()
 				overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 				overlapParams.FilterDescendantsInstances = { character }
@@ -1547,11 +1573,11 @@ local function onTraversalHeartbeat(dt: number)
 					if isClimb then
 						local candTopY = part.Position.Y + (part.Size.Y * 0.5)
 						if math.abs(candTopY - _ledgeTopPos.Y) <= 3.5 then
-							reachDir = shimmyInput
+							reachDir = heldLateral
 							break
 						end
 					elseif isPole then
-						reachDir = shimmyInput
+						reachDir = heldLateral
 						break
 					end
 				end
@@ -1792,11 +1818,18 @@ local function onTraversalHeartbeat(dt: number)
 	if _minLedgeGrabY then
 		if now > _minLedgeGrabUntil then
 			_minLedgeGrabY = nil
-		elseif root.Position.Y > (_minLedgeGrabY - 0.5) then
+		else
+			-- Extra downward gravity during ledge-jump arcs for weightier mass & crisp ~7.0-stud peak rise
+			local extraGravScale = math.max(0, (parkourCfg.LedgeJumpGravityScale or 1) - 1)
 			local curVel = root.AssemblyLinearVelocity
-			local towardWall = -_ledgeWallNormal
-			local inwardVel = towardWall * 3.5
-			root.AssemblyLinearVelocity = Vector3.new(inwardVel.X, curVel.Y, inwardVel.Z)
+			local nextY = curVel.Y - (extraGravScale * workspace.Gravity * dt)
+			if root.Position.Y > (_minLedgeGrabY - 0.5) then
+				local towardWall = -_ledgeWallNormal
+				local inwardVel = towardWall * 3.5
+				root.AssemblyLinearVelocity = Vector3.new(inwardVel.X, nextY, inwardVel.Z)
+			elseif extraGravScale > 0 then
+				root.AssemblyLinearVelocity = Vector3.new(curVel.X, nextY, curVel.Z)
+			end
 		end
 	end
 
@@ -1837,6 +1870,33 @@ local function onTraversalHeartbeat(dt: number)
 	end
 end
 
+local function findNearbyDrainableAc(rootPos: Vector3): Instance?
+	local acTag = CombatConfig.Drain.DrainableAcTag
+	if _currentLedgePart and _currentLedgePart.Parent then
+		local cur: Instance? = _currentLedgePart
+		while cur and cur ~= workspace do
+			if CollectionService:HasTag(cur, acTag) and cur:GetAttribute("IsDepleted") ~= true then
+				return cur
+			end
+			cur = cur.Parent
+		end
+	end
+
+	local maxDist = CombatConfig.Drain.ClimbDrainRange
+	for _, inst in CollectionService:GetTagged(acTag) do
+		if inst:IsDescendantOf(workspace) and inst:GetAttribute("IsDepleted") ~= true then
+			local pos = if inst:IsA("Model")
+				then inst:GetPivot().Position
+				elseif inst:IsA("BasePart") then inst.Position
+				else nil
+			if pos and (pos - rootPos).Magnitude <= maxDist then
+				return inst
+			end
+		end
+	end
+	return nil
+end
+
 local function trySendDrainStart()
 	local snapshot = CombatVfxController.GetLatestSnapshot()
 	if not snapshot then
@@ -1845,6 +1905,15 @@ local function trySendDrainStart()
 
 	if snapshot.ActionState ~= "Idle" or snapshot.Energy >= snapshot.MaxEnergy then
 		return
+	end
+
+	if _isLedgeHanging then
+		local lp = Players.LocalPlayer
+		local char = if lp then lp.Character else nil
+		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if not root or not root:IsA("BasePart") or not findNearbyDrainableAc(root.Position) then
+			return
+		end
 	end
 
 	sendActionRequest("DrainStart", false)
@@ -1875,6 +1944,7 @@ local function handleSpacePressed()
 		return
 	end
 	if _isLedgeHanging then
+		trySendDrainStop()
 		local lp = Players.LocalPlayer
 		local char = if lp then lp.Character else nil
 		if char then
