@@ -21,6 +21,13 @@ local _isDraining = false
 local _isAttacking = false
 local _climbAimSide: number = 0
 local _windowFocused = true
+local _turnInPlaceActive: boolean = false
+local _turnInPlaceElapsed: number = 0
+local _turnInPlaceStartLook: Vector3 = Vector3.zAxis
+local _turnInPlaceTargetLook: Vector3 = Vector3.zAxis
+local _turnInPlaceDir: number = 0
+local TURN_IN_PLACE_THRESHOLD_RAD = math.rad(60)
+local TURN_IN_PLACE_DURATION = 0.22
 local _connections: { RBXScriptConnection } = {}
 local _isBound = false
 local _shakeIntensity = 0
@@ -117,8 +124,10 @@ local function onRenderStep(dt: number)
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
 
-		if _isAiming and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-			CombatCameraController.SetAiming(false)
+		-- Sync live RMB hold directly so CameraModule's gameProcessed never drops RMB aiming (grounded or hanging)
+		local rmbHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		if rmbHeld ~= _isAiming then
+			CombatCameraController.SetAiming(rmbHeld)
 		end
 	end
 
@@ -350,11 +359,82 @@ local function onRenderStep(dt: number)
 	-- Traversal owns its orientation; normal movement uses Humanoid.AutoRotate so the body turns naturally in WASD direction
 	local forceCameraFacing = _isAiming or _isAttacking
 	if locked and forceCameraFacing and not traversal and not draining and look and humanoid and humanoid.Health > 0 and rootPart then
-		local flatLook = Vector3.new(look.X, 0, look.Z)
-		if flatLook.Magnitude > 1e-3 then
-			local targetCFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + flatLook.Unit)
-			local yawAlpha = 1 - math.exp(-CAMERA.YawTurnSpeed * dt)
-			rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, yawAlpha)
+		local flatLookRaw = Vector3.new(look.X, 0, look.Z)
+		if flatLookRaw.Magnitude > 1e-3 then
+			local flatLook = flatLookRaw.Unit
+			local isGrounded = humanoid.FloorMaterial ~= Enum.Material.Air
+			local vel = rootPart.AssemblyLinearVelocity
+			local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+			local isMoving = horizSpeed >= 1.0 or humanoid.MoveDirection.Magnitude > 0.1
+
+			if _isAiming and not _isAttacking and isGrounded and not isMoving then
+				local rootFlatRaw = Vector3.new(rootPart.CFrame.LookVector.X, 0, rootPart.CFrame.LookVector.Z)
+				local rootRightRaw = Vector3.new(rootPart.CFrame.RightVector.X, 0, rootPart.CFrame.RightVector.Z)
+				local rootFlat = if rootFlatRaw.Magnitude > 1e-3 then rootFlatRaw.Unit else flatLook
+				local rootRight = if rootRightRaw.Magnitude > 1e-3 then rootRightRaw.Unit else Vector3.xAxis
+				local aimYawDelta = math.atan2(flatLook:Dot(rootRight), flatLook:Dot(rootFlat))
+				player:SetAttribute("GroundAimYawDelta", aimYawDelta)
+
+				if not _turnInPlaceActive and math.abs(aimYawDelta) > TURN_IN_PLACE_THRESHOLD_RAD then
+					_turnInPlaceActive = true
+					_turnInPlaceElapsed = 0
+					_turnInPlaceStartLook = rootFlat
+					_turnInPlaceTargetLook = flatLook
+					_turnInPlaceDir = if aimYawDelta >= 0 then 1 else -1
+				end
+
+				if _turnInPlaceActive then
+					_turnInPlaceElapsed += dt
+					_turnInPlaceTargetLook = flatLook
+					local t = math.clamp(_turnInPlaceElapsed / TURN_IN_PLACE_DURATION, 0, 1)
+					local smooth = t * t * (3 - 2 * t)
+					local startYaw = math.atan2(_turnInPlaceStartLook.X, _turnInPlaceStartLook.Z)
+					local targetYaw = math.atan2(_turnInPlaceTargetLook.X, _turnInPlaceTargetLook.Z)
+					local diff = ((targetYaw - startYaw + math.pi) % (math.pi * 2)) - math.pi
+					local curYaw = startYaw + diff * smooth
+					local curDir = Vector3.new(math.sin(curYaw), 0, math.cos(curYaw))
+					rootPart.CFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + curDir)
+
+					player:SetAttribute("TurnInPlaceAlpha", math.sin(t * math.pi))
+					player:SetAttribute("TurnInPlaceDir", _turnInPlaceDir)
+
+					if t >= 1 then
+						_turnInPlaceActive = false
+						player:SetAttribute("TurnInPlaceAlpha", 0)
+						player:SetAttribute("TurnInPlaceDir", 0)
+					end
+				else
+					-- Inside 60-degree comfort cone: feet and HumanoidRootPart stay 100% planted
+					if player:GetAttribute("TurnInPlaceAlpha") ~= 0 then
+						player:SetAttribute("TurnInPlaceAlpha", 0)
+						player:SetAttribute("TurnInPlaceDir", 0)
+					end
+				end
+			else
+				-- Moving/strafing with WASD, airborne, or actively attacking: smooth full-body alignment
+				if _turnInPlaceActive then
+					_turnInPlaceActive = false
+				end
+				if player:GetAttribute("TurnInPlaceAlpha") ~= 0 then
+					player:SetAttribute("TurnInPlaceAlpha", 0)
+					player:SetAttribute("TurnInPlaceDir", 0)
+				end
+				player:SetAttribute("GroundAimYawDelta", 0)
+				local targetCFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + flatLook)
+				local yawAlpha = 1 - math.exp(-CAMERA.YawTurnSpeed * dt)
+				rootPart.CFrame = rootPart.CFrame:Lerp(targetCFrame, yawAlpha)
+			end
+		end
+	else
+		if _turnInPlaceActive then
+			_turnInPlaceActive = false
+		end
+		if player:GetAttribute("TurnInPlaceAlpha") ~= 0 then
+			player:SetAttribute("TurnInPlaceAlpha", 0)
+			player:SetAttribute("TurnInPlaceDir", 0)
+		end
+		if player:GetAttribute("GroundAimYawDelta") ~= 0 then
+			player:SetAttribute("GroundAimYawDelta", 0)
 		end
 	end
 end
@@ -369,6 +449,9 @@ function CombatCameraController.Start(vfxRemote: RemoteEvent?, stateSyncRemote: 
 		localPlayer:SetAttribute("IsAiming", false)
 		localPlayer:SetAttribute("IsDraining", false)
 		localPlayer:SetAttribute("ClimbAimSide", 0)
+		localPlayer:SetAttribute("TurnInPlaceAlpha", 0)
+		localPlayer:SetAttribute("TurnInPlaceDir", 0)
+		localPlayer:SetAttribute("GroundAimYawDelta", 0)
 	end
 
 	_windowFocused = true
@@ -437,8 +520,8 @@ function CombatCameraController.Start(vfxRemote: RemoteEvent?, stateSyncRemote: 
 
 	table.insert(
 		_connections,
-		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-			if gameProcessed or GuiService.MenuIsOpen then
+		UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+			if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil then
 				return
 			end
 

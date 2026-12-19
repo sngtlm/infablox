@@ -67,6 +67,8 @@ local _lastGrindJumpTrigger: { [Model]: number } = {}
 local _grindEnterEndAt: { [Model]: number } = {}
 local _smoothClimbPitch: number = 0
 local _smoothClimbYaw: number = 0
+local _smoothGroundPitch: number = 0
+local _smoothGroundYaw: number = 0
 local _smoothHeadPitch: number = 0
 local _smoothHeadYaw: number = 0
 
@@ -622,7 +624,103 @@ local function getCameraPitch(): number
 		return 0
 	end
 	local y = math.clamp(camera.CFrame.LookVector.Y, -1, 1)
-	return math.clamp(math.asin(y), -MAX_PITCH_RAD, MAX_PITCH_RAD)
+	return math.clamp(math.asin(y), -math.rad(70), math.rad(70))
+end
+
+local function computeReticleAimPoint(character: Model): Vector3?
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+	local center = camera.ViewportSize * 0.5
+	local unitRay = camera:ViewportPointToRay(center.X, center.Y)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = { character }
+	rp.IgnoreWater = true
+	rp.RespectCanCollide = true
+	local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * 180, rp)
+	if hit and hit.Distance >= 6 then
+		return hit.Position
+	end
+	return unitRay.Origin + unitRay.Direction * 120
+end
+
+local function predictUpperTorsoWorldCFrame(rig: JointRig): CFrame?
+	local entry = rig.TorsoJoint
+	if entry and entry.Joint.Parent then
+		if entry.IsAnimationConstraint then
+			local c = entry.Joint :: AnimationConstraint
+			if c.Attachment0 and c.Attachment1 then
+				return c.Attachment0.WorldCFrame * c.Transform * c.Attachment1.CFrame:Inverse()
+			end
+		else
+			local m = entry.Joint :: Motor6D
+			if m.Part0 then
+				return m.Part0.CFrame * m.C0 * m.Transform * m.C1:Inverse()
+			end
+		end
+	end
+	local ut = rig.Character:FindFirstChild("UpperTorso")
+	return if ut and ut:IsA("BasePart") then ut.CFrame else nil
+end
+
+local function solveArmToAimPoint(
+	rig: JointRig,
+	useLeftArm: boolean,
+	aimPoint: Vector3,
+	weight: number,
+	recoilPitch: number,
+	recoilElbow: number,
+	isThrottled: boolean
+)
+	if not rig.IsR15 or weight <= 1e-3 then
+		return
+	end
+	local shoulder = if useLeftArm then rig.LeftShoulder else rig.RightShoulder
+	local elbow = if useLeftArm then rig.LeftElbow else rig.RightElbow
+	if not shoulder or not shoulder.Joint.Parent then
+		return
+	end
+
+	local upperTorsoCf = predictUpperTorsoWorldCFrame(rig)
+	local att0WorldCf: CFrame? = nil
+	if shoulder.IsAnimationConstraint then
+		local c = shoulder.Joint :: AnimationConstraint
+		if c.Attachment0 then
+			att0WorldCf = if upperTorsoCf then (upperTorsoCf * c.Attachment0.CFrame) else c.Attachment0.WorldCFrame
+		end
+	else
+		local m = shoulder.Joint :: Motor6D
+		if shoulder.BaseC0 then
+			att0WorldCf = if upperTorsoCf
+				then (upperTorsoCf * shoulder.BaseC0)
+				elseif m.Part0 then (m.Part0.CFrame * shoulder.BaseC0)
+				else nil
+		end
+	end
+
+	if not att0WorldCf then
+		return
+	end
+
+	local toAim = aimPoint - att0WorldCf.Position
+	if toAim.Magnitude < 0.5 then
+		return
+	end
+
+	-- R15 upper arm bone runs along -Y in Attachment1 local space; elbow bends around +X
+	local dirLocal = att0WorldCf:VectorToObjectSpace(toAim.Unit).Unit
+	local yAxis = -dirLocal
+	local refUp = att0WorldCf:VectorToObjectSpace(Vector3.yAxis)
+	local xAxisRaw = refUp:Cross(yAxis)
+	local xAxis = if xAxisRaw.Magnitude > 1e-3 then xAxisRaw.Unit else Vector3.xAxis
+	local zAxis = xAxis:Cross(yAxis).Unit
+
+	local targetShoulder = CFrame.fromMatrix(Vector3.zero, xAxis, yAxis, zAxis)
+		* CFrame.Angles(recoilPitch, 0, 0)
+	applyEntryAbsolute(shoulder, targetShoulder, weight, isThrottled)
+	applyEntryAbsolute(elbow, CFrame.Angles(math.rad(6) + recoilElbow, 0, 0), weight, isThrottled)
 end
 
 local function accumulateAimStance(rig: JointRig, offsets: JointOffsets, weight: number, pitch: number)
@@ -1147,15 +1245,32 @@ local function onPreSimulation(dt: number)
 				restoreRig(rig)
 				local pitch = if isLocal then localPitch else 0
 				if state.AimWeight > 0.01 or state.Action == "LightningBolt" then
-					local upperOffsets = newIdentityOffsets()
-					if state.AimWeight > 0.01 then
-						accumulateAimStance(rig, upperOffsets, state.AimWeight, pitch)
-					end
+					local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
+					local recoilPitch, recoilElbow = 0, 0
 					if state.Action == "LightningBolt" then
-						local boltProg = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
-						accumulateLightningRecoil(rig, upperOffsets, boltProg, pitch, state.AimWeight)
+						local p = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
+						local kick = math.sin(p * math.pi)
+						recoilPitch = math.rad(22) * kick
+						recoilElbow = math.rad(14) * kick
 					end
-					applyOffsetsToRig(rig, upperOffsets)
+					local aimPoint = computeReticleAimPoint(character)
+					if aimPoint and rig.IsR15 then
+						-- Tramway RailSlide: always right-arm aim (no shoulder swap), keeping lower-body grind intact
+						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(pitch * 0.22 * state.AimWeight, 0, 0), isThrottled)
+						applyEntryOffset(rig.Neck, CFrame.Angles(pitch * 0.35 * state.AimWeight, 0, 0), isThrottled)
+						local armW = math.max(state.AimWeight, if state.Action == "LightningBolt" then 0.9 else 0)
+						solveArmToAimPoint(rig, false, aimPoint, armW, recoilPitch, recoilElbow, isThrottled)
+					else
+						local upperOffsets = newIdentityOffsets()
+						if state.AimWeight > 0.01 then
+							accumulateAimStance(rig, upperOffsets, state.AimWeight, pitch)
+						end
+						if state.Action == "LightningBolt" then
+							local boltProg = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
+							accumulateLightningRecoil(rig, upperOffsets, boltProg, pitch, state.AimWeight)
+						end
+						applyOffsetsToRig(rig, upperOffsets)
+					end
 				end
 				if character:GetAttribute("CombatAnimPose") ~= railKey then
 					character:SetAttribute("CombatAnimPose", railKey)
@@ -1193,13 +1308,12 @@ local function onPreSimulation(dt: number)
 			if playedCustom then
 				restoreRig(rig)
 				if isAimingLedge and not mantling and not windingUp then
-					-- World-aligned procedural pitch & yaw reticle tracking on Waist, Neck, and ONLY the active aiming arm
-					-- (opposite gripping arm stays untouched so it remains anchored to the sill)
+					-- Direct 3D world-space reticle aim solver for Waist, Neck, and ONLY the active aiming arm
+					-- (opposite gripping arm stays completely untouched so it remains locked to the sill)
 					local targetPitch = localPitch
 					local targetYaw = 0
 					local cam = workspace.CurrentCamera
 					local rootPart = character:FindFirstChild("HumanoidRootPart")
-					local upperTorso = character:FindFirstChild("UpperTorso")
 					if cam and rootPart and rootPart:IsA("BasePart") then
 						local wallOutRaw = Vector3.new(-rootPart.CFrame.LookVector.X, 0, -rootPart.CFrame.LookVector.Z)
 						local charRightRaw = Vector3.new(rootPart.CFrame.RightVector.X, 0, rootPart.CFrame.RightVector.Z)
@@ -1210,7 +1324,7 @@ local function onPreSimulation(dt: number)
 						end
 					end
 
-					local trackAlpha = 1 - math.exp(-16 * dt)
+					local trackAlpha = 1 - math.exp(-18 * dt)
 					_smoothClimbPitch += (targetPitch - _smoothClimbPitch) * trackAlpha
 					_smoothClimbYaw += (targetYaw - _smoothClimbYaw) * trackAlpha
 
@@ -1219,35 +1333,17 @@ local function onPreSimulation(dt: number)
 					if state.Action == "LightningBolt" then
 						local p = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
 						local kick = math.sin(p * math.pi)
-						recoilPitch = math.rad(22) * kick
-						recoilElbow = math.rad(-14) * kick
+						recoilPitch = math.rad(24) * kick
+						recoilElbow = math.rad(16) * kick
 					end
 
 					local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
-					-- Compute camera pitch axis in UpperTorso local space so arm pitches cleanly up/down
-					-- regardless of how LedgeAimRight/LedgeAimLeft twists the torso
-					local armPitchAxis = Vector3.xAxis
-					if cam and upperTorso and upperTorso:IsA("BasePart") then
-						local camRightInTorso = upperTorso.CFrame:VectorToObjectSpace(cam.CFrame.RightVector)
-						local flatAxis = Vector3.new(camRightInTorso.X, 0, camRightInTorso.Z)
-						if flatAxis.Magnitude > 1e-3 then
-							armPitchAxis = flatAxis.Unit
-						end
-					end
+					applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.clamp(_smoothClimbPitch * 0.26, -math.rad(22), math.rad(26)), math.clamp(_smoothClimbYaw * 0.42, -math.rad(35), math.rad(35)), 0), isThrottled)
+					applyEntryOffset(rig.Neck, CFrame.Angles(math.clamp(_smoothClimbPitch * 0.40, -math.rad(32), math.rad(32)), math.clamp(_smoothClimbYaw * 0.35, -math.rad(35), math.rad(35)), 0), isThrottled)
 
-					local torsoOffset = CFrame.Angles(_smoothClimbPitch * 0.25, _smoothClimbYaw * 0.45, 0)
-					local neckOffset = CFrame.Angles(_smoothClimbPitch * 0.35, _smoothClimbYaw * 0.30, 0)
-					local armOffset = CFrame.fromAxisAngle(Vector3.yAxis, _smoothClimbYaw * 0.55)
-						* CFrame.fromAxisAngle(armPitchAxis, _smoothClimbPitch * 0.85 + recoilPitch)
-
-					applyEntryOffset(rig.TorsoJoint, torsoOffset, isThrottled)
-					applyEntryOffset(rig.Neck, neckOffset, isThrottled)
-					if climbAimSide == -1 then
-						applyEntryOffset(rig.LeftShoulder, armOffset, isThrottled)
-						applyEntryOffset(rig.LeftElbow, CFrame.Angles(recoilElbow, 0, 0), isThrottled)
-					else
-						applyEntryOffset(rig.RightShoulder, armOffset, isThrottled)
-						applyEntryOffset(rig.RightElbow, CFrame.Angles(recoilElbow, 0, 0), isThrottled)
+					local aimPoint = computeReticleAimPoint(character)
+					if aimPoint and rig.IsR15 then
+						solveArmToAimPoint(rig, climbAimSide == -1, aimPoint, 1, recoilPitch, recoilElbow, isThrottled)
 					end
 				else
 					_smoothClimbPitch = 0
@@ -1338,14 +1434,102 @@ local function onPreSimulation(dt: number)
 			end
 			activePose = state.Action
 		else
-			if state.AimWeight > 0.01 then
-				accumulateAimStance(rig, offsets, state.AimWeight, pitch)
-				activePose = "Aiming"
+			local usedDirectGroundAim = false
+			if isLocal and rig.IsR15 and (state.AimWeight > 0.01 or state.Action == "LightningBolt") then
+				local aimPoint = computeReticleAimPoint(character)
+				if aimPoint then
+					usedDirectGroundAim = true
+					activePose = if state.Action == "LightningBolt" then "LightningBolt" else "Aiming"
+					local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
+
+					-- Compute signed yaw between HumanoidRootPart and camera (for planted-feet comfort cone)
+					local targetYaw = 0
+					local cam = workspace.CurrentCamera
+					local rootPart = character:FindFirstChild("HumanoidRootPart")
+					if cam and rootPart and rootPart:IsA("BasePart") then
+						local camFlatRaw = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+						local rootFlatRaw = Vector3.new(rootPart.CFrame.LookVector.X, 0, rootPart.CFrame.LookVector.Z)
+						local rootRightRaw = Vector3.new(rootPart.CFrame.RightVector.X, 0, rootPart.CFrame.RightVector.Z)
+						if camFlatRaw.Magnitude > 1e-3 and rootFlatRaw.Magnitude > 1e-3 and rootRightRaw.Magnitude > 1e-3 then
+							local signedRightYaw = math.atan2(camFlatRaw.Unit:Dot(rootRightRaw.Unit), camFlatRaw.Unit:Dot(rootFlatRaw.Unit))
+							targetYaw = math.clamp(-signedRightYaw, -math.rad(68), math.rad(68))
+						end
+					end
+
+					local aimAlpha = 1 - math.exp(-18 * dt)
+					_smoothGroundYaw += (targetYaw - _smoothGroundYaw) * aimAlpha
+					_smoothGroundPitch += (pitch - _smoothGroundPitch) * aimAlpha
+
+					local w = math.max(state.AimWeight, if state.Action == "LightningBolt" then 0.9 else 0)
+					local recoilPitch, recoilElbow = 0, 0
+					if state.Action == "LightningBolt" then
+						local p = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
+						local kick = math.sin(p * math.pi)
+						recoilPitch = math.rad(24) * kick
+						recoilElbow = math.rad(16) * kick
+					end
+
+					-- Twist Waist & Neck smoothly toward reticle; keep off-hand balanced
+					local waistRot = CFrame.Angles(
+						math.clamp(_smoothGroundPitch * 0.28, -math.rad(22), math.rad(26)) * w,
+						(_smoothGroundYaw * 0.58 + math.rad(14)) * w,
+						0
+					)
+					local neckRot = CFrame.Angles(
+						math.clamp(_smoothGroundPitch * 0.42, -math.rad(32), math.rad(32)) * w,
+						(_smoothGroundYaw * 0.42 - math.rad(12)) * w,
+						0
+					)
+					applyEntryOffset(rig.TorsoJoint, waistRot, isThrottled)
+					applyEntryOffset(rig.Neck, neckRot, isThrottled)
+					applyEntryOffset(rig.LeftShoulder, CFrame.Angles(math.rad(-28) * w, 0, math.rad(-18) * w), isThrottled)
+					applyEntryOffset(rig.LeftElbow, CFrame.Angles(math.rad(24) * w, 0, 0), isThrottled)
+
+					-- Solve right arm directly in 3D world space toward the center-screen reticle
+					solveArmToAimPoint(rig, false, aimPoint, w, recoilPitch, recoilElbow, isThrottled)
+
+					-- Subtle procedural foot-step during Ground Turn-in-Place pivot so feet visibly step instead of sliding
+					local turnAlphaAttr = if localPlayer then localPlayer:GetAttribute("TurnInPlaceAlpha") else 0
+					local turnDirAttr = if localPlayer then localPlayer:GetAttribute("TurnInPlaceDir") else 0
+					if type(turnAlphaAttr) == "number" and turnAlphaAttr > 0.01 then
+						local dirSign = if turnDirAttr == -1 then -1 else 1
+						local leadHip = CFrame.Angles(math.rad(22) * turnAlphaAttr, math.rad(12) * dirSign * turnAlphaAttr, 0)
+						local leadKnee = CFrame.Angles(math.rad(-36) * turnAlphaAttr, 0, 0)
+						local trailHip = CFrame.Angles(math.rad(-10) * turnAlphaAttr, 0, 0)
+						local trailKnee = CFrame.Angles(math.rad(-14) * turnAlphaAttr, 0, 0)
+						if dirSign > 0 then
+							applyEntryOffset(rig.RightHip, leadHip, isThrottled)
+							applyEntryOffset(rig.RightKnee, leadKnee, isThrottled)
+							applyEntryOffset(rig.LeftHip, trailHip, isThrottled)
+							applyEntryOffset(rig.LeftKnee, trailKnee, isThrottled)
+						else
+							applyEntryOffset(rig.LeftHip, leadHip, isThrottled)
+							applyEntryOffset(rig.LeftKnee, leadKnee, isThrottled)
+							applyEntryOffset(rig.RightHip, trailHip, isThrottled)
+							applyEntryOffset(rig.RightKnee, trailKnee, isThrottled)
+						end
+					end
+
+					if character:GetAttribute("CombatAnimPose") ~= activePose then
+						character:SetAttribute("CombatAnimPose", activePose)
+					end
+					continue
+				end
+			else
+				_smoothGroundYaw = 0
+				_smoothGroundPitch = 0
 			end
-			if state.Action == "LightningBolt" then
-				local progress = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
-				accumulateLightningRecoil(rig, offsets, progress, pitch, state.AimWeight)
-				activePose = "LightningBolt"
+
+			if not usedDirectGroundAim then
+				if state.AimWeight > 0.01 then
+					accumulateAimStance(rig, offsets, state.AimWeight, pitch)
+					activePose = "Aiming"
+				end
+				if state.Action == "LightningBolt" then
+					local progress = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
+					accumulateLightningRecoil(rig, offsets, progress, pitch, state.AimWeight)
+					activePose = "LightningBolt"
+				end
 			end
 			if isLocal and activePose == "Idle" then
 				-- Procedural head-only camera tracking while moving/idling normally (clamped +-55 deg yaw, +-30 deg pitch)

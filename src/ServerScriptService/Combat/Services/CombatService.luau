@@ -688,6 +688,7 @@ local function handleLightningBolt(player: Player, aimTarget: Vector3, now: numb
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
 	raycastParams.FilterDescendantsInstances = { character }
 	raycastParams.IgnoreWater = true
+	raycastParams.RespectCanCollide = true
 
 	_nextProjectileId += 1
 	local projectileId = _nextProjectileId

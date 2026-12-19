@@ -115,6 +115,7 @@ local function computeAimTarget(maxRange: number): Vector3?
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	rayParams.IgnoreWater = true
+	rayParams.RespectCanCollide = true
 
 	local localPlayer = Players.LocalPlayer
 	if localPlayer and localPlayer.Character then
@@ -1850,7 +1851,15 @@ function CombatInputController.Start(
 	table.insert(
 		_connections,
 		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-			if not gameplayFocused() or (gameProcessed and input.KeyCode ~= Enum.KeyCode.Space) then
+			if not gameplayFocused() then
+				return
+			end
+			if gameProcessed and input.KeyCode ~= Enum.KeyCode.Space
+				and input.UserInputType ~= Enum.UserInputType.MouseButton1
+				and input.KeyCode ~= Enum.KeyCode.Q then
+				return
+			end
+			if UserInputService:GetFocusedTextBox() ~= nil then
 				return
 			end
 
