@@ -723,6 +723,53 @@ local function solveArmToAimPoint(
 	applyEntryAbsolute(elbow, CFrame.Angles(math.rad(6) + recoilElbow, 0, 0), weight, isThrottled)
 end
 
+local function solveHeadToAimPoint(
+	rig: JointRig,
+	aimPoint: Vector3,
+	weight: number,
+	isThrottled: boolean
+)
+	if not rig.IsR15 or weight <= 1e-3 then
+		return
+	end
+	local neck = rig.Neck
+	if not neck or not neck.Joint.Parent then
+		return
+	end
+
+	local upperTorsoCf = predictUpperTorsoWorldCFrame(rig)
+	local att0WorldCf: CFrame? = nil
+	if neck.IsAnimationConstraint then
+		local c = neck.Joint :: AnimationConstraint
+		if c.Attachment0 then
+			att0WorldCf = if upperTorsoCf then (upperTorsoCf * c.Attachment0.CFrame) else c.Attachment0.WorldCFrame
+		end
+	else
+		local m = neck.Joint :: Motor6D
+		if neck.BaseC0 then
+			att0WorldCf = if upperTorsoCf
+				then (upperTorsoCf * neck.BaseC0)
+				elseif m.Part0 then (m.Part0.CFrame * neck.BaseC0)
+				else nil
+		end
+	end
+
+	if not att0WorldCf then
+		return
+	end
+
+	local toAim = aimPoint - att0WorldCf.Position
+	if toAim.Magnitude < 0.5 then
+		return
+	end
+
+	local dirLocal = att0WorldCf:VectorToObjectSpace(toAim.Unit).Unit
+	local yaw = math.clamp(math.atan2(-dirLocal.X, -dirLocal.Z), -math.rad(65), math.rad(65))
+	local pitch = math.clamp(math.asin(math.clamp(dirLocal.Y, -0.95, 0.95)), -math.rad(45), math.rad(45))
+	local targetNeck = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+	applyEntryAbsolute(neck, targetNeck, weight, isThrottled)
+end
+
 local function accumulateAimStance(rig: JointRig, offsets: JointOffsets, weight: number, pitch: number)
 	if weight <= 1e-3 then
 		return
@@ -1257,8 +1304,8 @@ local function onPreSimulation(dt: number)
 					if aimPoint and rig.IsR15 then
 						-- Tramway RailSlide: always right-arm aim (no shoulder swap), keeping lower-body grind intact
 						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(pitch * 0.22 * state.AimWeight, 0, 0), isThrottled)
-						applyEntryOffset(rig.Neck, CFrame.Angles(pitch * 0.35 * state.AimWeight, 0, 0), isThrottled)
 						local armW = math.max(state.AimWeight, if state.Action == "LightningBolt" then 0.9 else 0)
+						solveHeadToAimPoint(rig, aimPoint, armW, isThrottled)
 						solveArmToAimPoint(rig, false, aimPoint, armW, recoilPitch, recoilElbow, isThrottled)
 					else
 						local upperOffsets = newIdentityOffsets()
@@ -1307,8 +1354,8 @@ local function onPreSimulation(dt: number)
 			local playedCustom = playParkourTrack(character, rig.Animator, parkourKey)
 			if playedCustom then
 				restoreRig(rig)
-				if isAimingLedge and not mantling and not windingUp then
-					-- Direct 3D world-space reticle aim solver for Waist, Neck, and ONLY the active aiming arm
+				if (isAimingLedge or state.Action == "LightningBolt") and not mantling and not windingUp then
+					-- Direct 3D world-space reticle aim solver for Waist, Neck (Head), and ONLY the active aiming arm
 					-- (opposite gripping arm stays completely untouched so it remains locked to the sill)
 					local targetPitch = localPitch
 					local targetYaw = 0
@@ -1339,11 +1386,13 @@ local function onPreSimulation(dt: number)
 
 					local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
 					applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.clamp(_smoothClimbPitch * 0.26, -math.rad(22), math.rad(26)), math.clamp(_smoothClimbYaw * 0.42, -math.rad(35), math.rad(35)), 0), isThrottled)
-					applyEntryOffset(rig.Neck, CFrame.Angles(math.clamp(_smoothClimbPitch * 0.40, -math.rad(32), math.rad(32)), math.clamp(_smoothClimbYaw * 0.35, -math.rad(35), math.rad(35)), 0), isThrottled)
 
 					local aimPoint = computeReticleAimPoint(character)
 					if aimPoint and rig.IsR15 then
+						solveHeadToAimPoint(rig, aimPoint, 1, isThrottled)
 						solveArmToAimPoint(rig, climbAimSide == -1, aimPoint, 1, recoilPitch, recoilElbow, isThrottled)
+					else
+						applyEntryOffset(rig.Neck, CFrame.Angles(math.clamp(_smoothClimbPitch * 0.40, -math.rad(32), math.rad(32)), math.clamp(_smoothClimbYaw * 0.35, -math.rad(35), math.rad(35)), 0), isThrottled)
 					end
 				else
 					_smoothClimbPitch = 0
@@ -1469,23 +1518,18 @@ local function onPreSimulation(dt: number)
 						recoilElbow = math.rad(16) * kick
 					end
 
-					-- Twist Waist & Neck smoothly toward reticle; keep off-hand balanced
+					-- Twist Waist smoothly toward reticle; keep off-hand balanced
 					local waistRot = CFrame.Angles(
 						math.clamp(_smoothGroundPitch * 0.28, -math.rad(22), math.rad(26)) * w,
 						(_smoothGroundYaw * 0.58 + math.rad(14)) * w,
 						0
 					)
-					local neckRot = CFrame.Angles(
-						math.clamp(_smoothGroundPitch * 0.42, -math.rad(32), math.rad(32)) * w,
-						(_smoothGroundYaw * 0.42 - math.rad(12)) * w,
-						0
-					)
 					applyEntryOffset(rig.TorsoJoint, waistRot, isThrottled)
-					applyEntryOffset(rig.Neck, neckRot, isThrottled)
 					applyEntryOffset(rig.LeftShoulder, CFrame.Angles(math.rad(-28) * w, 0, math.rad(-18) * w), isThrottled)
 					applyEntryOffset(rig.LeftElbow, CFrame.Angles(math.rad(24) * w, 0, 0), isThrottled)
 
-					-- Solve right arm directly in 3D world space toward the center-screen reticle
+					-- Solve Head (Neck) and right arm directly in 3D world space toward the center-screen reticle
+					solveHeadToAimPoint(rig, aimPoint, w, isThrottled)
 					solveArmToAimPoint(rig, false, aimPoint, w, recoilPitch, recoilElbow, isThrottled)
 
 					-- Subtle procedural foot-step during Ground Turn-in-Place pivot so feet visibly step instead of sliding

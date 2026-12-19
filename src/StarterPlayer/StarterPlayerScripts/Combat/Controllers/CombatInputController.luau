@@ -660,6 +660,12 @@ local function getHeldLateralInput(): number
 	return dir
 end
 
+local function isAimingDownSights(): boolean
+	local lp = Players.LocalPlayer
+	return (lp ~= nil and lp:GetAttribute("IsAiming") == true)
+		or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+end
+
 local function startLedgeJumpWindup(character: Model, allowSideHop: boolean)
 	if not _isLedgeHanging or _isLedgeWindingUp then
 		return
@@ -667,7 +673,7 @@ local function startLedgeJumpWindup(character: Model, allowSideHop: boolean)
 	if os.clock() < _ledgeSettleUntil then
 		return
 	end
-	local lateral = if allowSideHop then getHeldLateralInput() else 0
+	local lateral = if allowSideHop and not isAimingDownSights() then getHeldLateralInput() else 0
 	_isLedgeWindingUp = true
 	_ledgeWindupElapsed = 0
 	_shimmyVel = 0
@@ -728,7 +734,50 @@ type LedgeCandidate = {
 	DepthHalf: number,
 }
 
-local function computeLedgeFromPart(part: BasePart, origin: Vector3, lookDir: Vector3, requireFacing: boolean): LedgeCandidate?
+local WALL_CLEARANCE_RADIUS = 1.30
+
+local function resolveHangWallClearance(
+	character: Model,
+	desiredHangPos: Vector3,
+	wallNormal: Vector3,
+	widthAxis: Vector3
+): Vector3
+	local rayParams = makeParkourRayParams(character)
+	local pos = desiredHangPos
+
+	-- 1) Outward-to-inward sweep along wallNormal so protruding corner masonry/pilasters never embed the torso
+	local probeStart = pos + wallNormal * 1.8
+	local toHang = pos - probeStart
+	local wallHit = workspace:Spherecast(probeStart, 0.85, toHang, rayParams)
+	if wallHit then
+		local hitNormal = Vector3.new(wallHit.Normal.X, 0, wallHit.Normal.Z)
+		local pushNormal = if hitNormal.Magnitude > 1e-3 then hitNormal.Unit else wallNormal
+		local safePos = probeStart + toHang.Unit * math.max(0, wallHit.Distance - 0.45)
+		pos = Vector3.new(safePos.X, pos.Y, safePos.Z) + pushNormal * 0.10
+	end
+
+	-- 2) Lateral clearance checks (both directions along ledge width) against perpendicular walls/corners
+	for _, sign in { -1, 1 } do
+		local latDir = widthAxis * sign
+		local latHit = workspace:Spherecast(pos, 0.55, latDir * WALL_CLEARANCE_RADIUS, rayParams)
+		if latHit and latHit.Distance < WALL_CLEARANCE_RADIUS then
+			local n = Vector3.new(latHit.Normal.X, 0, latHit.Normal.Z)
+			if n.Magnitude > 1e-3 then
+				pos += n.Unit * (WALL_CLEARANCE_RADIUS - latHit.Distance + 0.05)
+			end
+		end
+	end
+
+	return pos
+end
+
+local function computeLedgeFromPart(
+	part: BasePart,
+	origin: Vector3,
+	lookDir: Vector3,
+	requireFacing: boolean,
+	character: Model?
+): LedgeCandidate?
 	local widthAxisRaw: Vector3
 	local depthAxisRaw: Vector3
 	local halfWidth: number
@@ -766,6 +815,9 @@ local function computeLedgeFromPart(part: BasePart, origin: Vector3, lookDir: Ve
 	local lateralT = math.clamp(relXZ:Dot(widthAxis), -halfWidth + margin, halfWidth - margin)
 	local edgePos = Vector3.new(part.Position.X, topY, part.Position.Z) + widthAxis * lateralT + flatNormal * halfDepth
 	local hangPos = Vector3.new(edgePos.X, topY - 1.35, edgePos.Z) + flatNormal * 1.15
+	if character then
+		hangPos = resolveHangWallClearance(character, hangPos, flatNormal, widthAxis)
+	end
 
 	return {
 		Part = part,
@@ -802,6 +854,8 @@ local function detectLedgeAt(
 	local parts = workspace:GetPartBoundsInBox(boxCf, Vector3.new(5.5, 6.0, 4.8), overlapParams)
 
 	local refPos = origin + Vector3.new(0, 1.8, 0)
+	local torsoPos = origin + Vector3.new(0, 0.5, 0)
+	local rayParams = makeParkourRayParams(character)
 	local now = os.clock()
 	local ignorePart = if _ignoreLedgePart and now <= _ignoreLedgeUntil then _ignoreLedgePart else nil
 	local best: LedgeCandidate? = nil
@@ -818,8 +872,21 @@ local function detectLedgeAt(
 		if maxTopY and topY > maxTopY then
 			continue
 		end
-		local cand = computeLedgeFromPart(part, origin, flatLook, true)
+		local cand = computeLedgeFromPart(part, origin, flatLook, true, character)
 		if cand then
+			-- Prevent through-wall corner grabs: reject if solid brick/corner masonry blocks path from torso to HangPos
+			local toHang = cand.HangPos - torsoPos
+			if toHang.Magnitude > 0.25 then
+				local directBlock = workspace:Raycast(torsoPos, toHang, rayParams)
+				if directBlock and directBlock.Instance ~= part then
+					continue
+				end
+				local sweepBlock = workspace:Spherecast(torsoPos, 0.50, toHang, rayParams)
+				if sweepBlock and sweepBlock.Instance ~= part and sweepBlock.Distance < (toHang.Magnitude - 0.35) then
+					continue
+				end
+			end
+
 			local d = (cand.TopPos - refPos).Magnitude
 			if d < bestDist then
 				bestDist = d
@@ -1426,17 +1493,22 @@ local function onTraversalHeartbeat(dt: number)
 			end
 		end
 
-		local shimmyInput = getHeldLateralInput()
-		local targetVel = shimmyInput * parkourCfg.ShimmySpeed
-		local rate = if shimmyInput ~= 0 then 18 else 22
-		_shimmyVel += (targetVel - _shimmyVel) * (1 - math.exp(-rate * dt))
-		if math.abs(_shimmyVel) < 0.08 and shimmyInput == 0 then
+		local aimingWhileHanging = isAimingDownSights()
+		local shimmyInput = if aimingWhileHanging then 0 else getHeldLateralInput()
+		if aimingWhileHanging then
 			_shimmyVel = 0
+		else
+			local targetVel = shimmyInput * parkourCfg.ShimmySpeed
+			local rate = if shimmyInput ~= 0 then 18 else 22
+			_shimmyVel += (targetVel - _shimmyVel) * (1 - math.exp(-rate * dt))
+			if math.abs(_shimmyVel) < 0.08 and shimmyInput == 0 then
+				_shimmyVel = 0
+			end
 		end
 
 		local reachDir = 0
 		local rightVecReach = (-_ledgeWallNormal):Cross(Vector3.yAxis)
-		if shimmyInput ~= 0 and _currentLedgePart and _currentLedgePart.Parent and rightVecReach.Magnitude > 1e-3 then
+		if not aimingWhileHanging and shimmyInput ~= 0 and _currentLedgePart and _currentLedgePart.Parent and rightVecReach.Magnitude > 1e-3 then
 			local unitRight = rightVecReach.Unit
 			local axisSign = if unitRight:Dot(_ledgeWidthAxis) >= 0 then 1 else -1
 			local margin = math.min(0.45, math.max(0.05, _ledgeHalfWidth - 0.1))
@@ -1518,23 +1590,46 @@ local function onTraversalHeartbeat(dt: number)
 					_shimmyVel = 0
 				end
 
-				_ledgeLateralT = nextT
 				local part = _currentLedgePart
 				local topY = part.Position.Y + (part.Size.Y * 0.5)
-				_ledgeTopPos = Vector3.new(part.Position.X, topY, part.Position.Z)
-					+ _ledgeWidthAxis * _ledgeLateralT
+				local candTopPos = Vector3.new(part.Position.X, topY, part.Position.Z)
+					+ _ledgeWidthAxis * nextT
 					+ _ledgeWallNormal * _ledgeDepthHalf
-				_ledgeHangPos = Vector3.new(_ledgeTopPos.X, topY - 1.35, _ledgeTopPos.Z) + _ledgeWallNormal * 1.15
+				local candHangPos = Vector3.new(candTopPos.X, topY - 1.35, candTopPos.Z) + _ledgeWallNormal * 1.15
+
+				-- Lateral wall-clearance check: stop cleanly before torso/shoulders clip into a building corner or pilaster
+				local moveVec = candHangPos - _ledgeHangPos
+				local blockedCorner = false
+				if moveVec.Magnitude > 1e-4 then
+					local rayParams = makeParkourRayParams(character)
+					local cornerHit = workspace:Spherecast(
+						_ledgeHangPos,
+						0.85,
+						moveVec.Unit * (moveVec.Magnitude + WALL_CLEARANCE_RADIUS - 0.85),
+						rayParams
+					)
+					if cornerHit and cornerHit.Instance ~= part then
+						blockedCorner = true
+						_shimmyVel = 0
+					end
+				end
+
+				if not blockedCorner then
+					_ledgeLateralT = nextT
+					_ledgeTopPos = candTopPos
+					_ledgeHangPos = resolveHangWallClearance(character, candHangPos, _ledgeWallNormal, _ledgeWidthAxis)
+				end
 			end
 		end
 
-		-- Smooth 0.08s ease-out grab snap into hang offset to absorb momentum
+		-- Smooth 0.08s ease-out grab snap into hang offset (swept against solid walls to avoid corner clipping)
 		local displayPos = _ledgeHangPos
 		if _grabSnapElapsed < 0.08 then
 			_grabSnapElapsed += dt
 			local a = math.clamp(_grabSnapElapsed / 0.08, 0, 1)
 			local easeOut = 1 - (1 - a) * (1 - a)
-			displayPos = _grabSnapStartPos:Lerp(_ledgeHangPos, easeOut)
+			local lerpedPos = _grabSnapStartPos:Lerp(_ledgeHangPos, easeOut)
+			displayPos = resolveHangWallClearance(character, lerpedPos, _ledgeWallNormal, _ledgeWidthAxis)
 		end
 
 		root.CFrame = CFrame.lookAt(displayPos, displayPos - _ledgeWallNormal)
