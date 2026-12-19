@@ -511,12 +511,15 @@ local function releaseLedge(cooldownSec: number)
 	if not _isLedgeHanging then
 		return
 	end
+	local now = os.clock()
+	_ignoreLedgePart = _currentLedgePart
+	_ignoreLedgeUntil = now + math.max(cooldownSec, 0.35)
 	_isLedgeHanging = false
 	_isLedgeWindingUp = false
 	_currentLedgePart = nil
 	_shimmyVel = 0
 	_ledgeWindupElapsed = 0
-	_parkourCooldownUntil = os.clock() + cooldownSec
+	_parkourCooldownUntil = now + cooldownSec
 	local lp = Players.LocalPlayer
 	if lp then
 		lp:SetAttribute("IsLedgeHanging", false)
@@ -560,6 +563,8 @@ local function performLedgeHopUp(root: BasePart)
 	local prevTopY = _ledgeTopPos.Y
 	local wallNormal = _ledgeWallNormal
 
+	_ignoreLedgePart = _currentLedgePart
+	_ignoreLedgeUntil = now + 0.16
 	_isLedgeHanging = false
 	_isLedgeWindingUp = false
 	_currentLedgePart = nil
@@ -731,7 +736,7 @@ local function computeLedgeFromPart(part: BasePart, origin: Vector3, lookDir: Ve
 	local sideSign = if relXZ:Dot(depthAxis) >= 0 then 1 else -1
 	local flatNormal = depthAxis * sideSign
 
-	if requireFacing and lookDir:Dot(-flatNormal) <= 0.25 then
+	if requireFacing and lookDir:Dot(-flatNormal) <= 0.15 then
 		return nil
 	end
 
@@ -770,10 +775,10 @@ local function detectLedgeAt(
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 	overlapParams.FilterDescendantsInstances = { character }
 
-	-- Forgiving forward overlap box (~4.0 wide x 4.5 tall x 3.5 deep) in front of upper torso/head
-	local boxCenter = origin + Vector3.new(0, 2.0, 0) + flatLook * 1.9
+	-- Forgiving forward overlap box (5.5 wide x 6.0 tall x 4.8 deep) in front of upper torso/head
+	local boxCenter = origin + Vector3.new(0, 2.0, 0) + flatLook * 2.2
 	local boxCf = CFrame.lookAt(boxCenter, boxCenter + flatLook)
-	local parts = workspace:GetPartBoundsInBox(boxCf, Vector3.new(4.0, 4.5, 3.5), overlapParams)
+	local parts = workspace:GetPartBoundsInBox(boxCf, Vector3.new(5.5, 6.0, 4.8), overlapParams)
 
 	local refPos = origin + Vector3.new(0, 1.8, 0)
 	local now = os.clock()
@@ -1610,6 +1615,11 @@ local function onTraversalHeartbeat(dt: number)
 			local inwardVel = towardWall * 3.5
 			root.AssemblyLinearVelocity = Vector3.new(inwardVel.X, curVel.Y, inwardVel.Z)
 		end
+	end
+
+	-- Single-Space auto-latching: automatically grab any valid ClimbLedge entering the grab box while airborne
+	if tryManualLedgeGrab() then
+		return
 	end
 
 	local spaceHeld = UserInputService:IsKeyDown(Enum.KeyCode.Space)
