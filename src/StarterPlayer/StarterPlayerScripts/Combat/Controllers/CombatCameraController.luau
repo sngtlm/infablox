@@ -18,6 +18,7 @@ local CAMERA = require(ReplicatedStorage.Combat.Config.CombatConfig).Camera
 
 local _isAiming = false
 local _isDraining = false
+local _isAttacking = false
 local _climbAimSide: number = 0
 local _windowFocused = true
 local _connections: { RBXScriptConnection } = {}
@@ -181,6 +182,7 @@ local function onRenderStep(dt: number)
 	local draining = _isDraining or player:GetAttribute("IsDraining") == true
 	local sprint = locked and player:GetAttribute("IsSprinting") == true
 	local targetFov, targetOffset = CAMERA.DefaultFov, CAMERA.DefaultOffset
+	local climbWallPushWorld = Vector3.zero
 	if draining then
 		setClimbAimSide(0)
 		targetFov, targetOffset = CAMERA.DrainFov, CAMERA.DrainOffset
@@ -212,12 +214,13 @@ local function onRenderStep(dt: number)
 				setClimbAimSide(1)
 			end
 
-			local camRelPush = camera.CFrame:VectorToObjectSpace(wallNormal * 2.2)
 			targetOffset = Vector3.new(
-				CAMERA.AimOffset.X * _climbAimSide + camRelPush.X,
+				CAMERA.AimOffset.X * _climbAimSide,
 				CAMERA.AimOffset.Y,
-				CAMERA.AimOffset.Z + camRelPush.Z
+				CAMERA.AimOffset.Z
 			)
+			-- Strictly outward world-space push away from the climbed facade
+			climbWallPushWorld = wallNormal * 2.2
 		else
 			-- Grounded, airborne, or tram grinding: always standard right-shoulder offset (no swap)
 			setClimbAimSide(0)
@@ -280,12 +283,73 @@ local function onRenderStep(dt: number)
 		end
 
 		local dampedOffset = targetOffset + Vector3.new(0, _parkourVertLag, 0) + _slingshotPosOffset
-		humanoid.CameraOffset = humanoid.CameraOffset:Lerp(dampedOffset, alpha)
-		humanoid.AutoRotate = not (locked or draining or traversal)
+		local safeCamOffset = dampedOffset
+		local character = player.Character
+		if camera and character and rootPart then
+			local camRayParams = RaycastParams.new()
+			camRayParams.FilterType = Enum.RaycastFilterType.Exclude
+			camRayParams.FilterDescendantsInstances = { character }
+			camRayParams.IgnoreWater = true
+			camRayParams.RespectCanCollide = true
+
+			local head = character:FindFirstChild("Head")
+			local headPos = if head and head:IsA("BasePart")
+				then head.Position
+				else rootPart.Position + Vector3.new(0, 1.5, 0)
+
+			local camRightRaw = Vector3.new(camera.CFrame.RightVector.X, 0, camera.CFrame.RightVector.Z)
+			local camBackRaw = Vector3.new(-camera.CFrame.LookVector.X, 0, -camera.CFrame.LookVector.Z)
+			local flatRight = if camRightRaw.Magnitude > 1e-3 then camRightRaw.Unit else Vector3.xAxis
+			local flatBack = if camBackRaw.Magnitude > 1e-3 then camBackRaw.Unit else Vector3.zAxis
+
+			local worldFocusOffset = flatRight * dampedOffset.X
+				+ Vector3.new(0, dampedOffset.Y, 0)
+				+ flatBack * dampedOffset.Z
+				+ climbWallPushWorld
+
+			-- Sweep 1: Head -> desired offset focus point (prevents shoulder offset from poking into walls)
+			if worldFocusOffset.Magnitude > 0.05 then
+				local focusHit = workspace:Spherecast(headPos, 0.5, worldFocusOffset, camRayParams)
+				if focusHit then
+					local safeDist = math.max(0, focusHit.Distance - 0.6)
+					worldFocusOffset = worldFocusOffset.Unit * safeDist
+				end
+			end
+
+			safeCamOffset = Vector3.new(
+				worldFocusOffset:Dot(flatRight),
+				worldFocusOffset.Y,
+				worldFocusOffset:Dot(flatBack)
+			)
+			humanoid.CameraOffset = humanoid.CameraOffset:Lerp(safeCamOffset, alpha)
+
+			-- Sweep 2: Offset focus point -> final camera position (prevents camera clipping inside buildings)
+			local curOffset = humanoid.CameraOffset
+			local actualFocusPos = headPos
+				+ flatRight * curOffset.X
+				+ Vector3.new(0, curOffset.Y, 0)
+				+ flatBack * curOffset.Z
+			local toCam = camera.CFrame.Position - actualFocusPos
+			if toCam.Magnitude > 0.2 then
+				local camHit = workspace:Spherecast(actualFocusPos, 0.5, toCam, camRayParams)
+				if camHit then
+					local safeCamDist = math.max(0.4, camHit.Distance - 0.6)
+					local safeCamPos = actualFocusPos + toCam.Unit * safeCamDist
+					camera.CFrame = CFrame.fromMatrix(safeCamPos, camera.CFrame.RightVector, camera.CFrame.UpVector)
+				end
+			end
+		else
+			humanoid.CameraOffset = humanoid.CameraOffset:Lerp(safeCamOffset, alpha)
+		end
+
+		-- Only force full-body camera-facing alignment while aiming or briefly during active attacks
+		local forceCameraFacing = _isAiming or _isAttacking
+		humanoid.AutoRotate = not (forceCameraFacing or draining or traversal)
 	end
 
-	-- Traversal owns its orientation. Never feed camera shake back into character yaw.
-	if locked and not traversal and not draining and look and humanoid and humanoid.Health > 0 and rootPart then
+	-- Traversal owns its orientation; normal movement uses Humanoid.AutoRotate so the body turns naturally in WASD direction
+	local forceCameraFacing = _isAiming or _isAttacking
+	if locked and forceCameraFacing and not traversal and not draining and look and humanoid and humanoid.Health > 0 and rootPart then
 		local flatLook = Vector3.new(look.X, 0, look.Z)
 		if flatLook.Magnitude > 1e-3 then
 			local targetCFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + flatLook.Unit)
@@ -363,6 +427,7 @@ function CombatCameraController.Start(vfxRemote: RemoteEvent?, stateSyncRemote: 
 		table.insert(
 			_connections,
 			stateSyncRemote.OnClientEvent:Connect(function(snapshot: CombatStateSnapshot)
+				_isAttacking = snapshot.ActionState == "Attacking"
 				if snapshot.ActionState ~= "Draining" and _isDraining then
 					setDraining(false)
 				end

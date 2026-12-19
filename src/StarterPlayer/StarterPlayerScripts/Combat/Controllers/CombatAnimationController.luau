@@ -65,6 +65,10 @@ local _activeParkourKey: { [Model]: string } = {}
 local _lastJumpTrigger: { [Model]: number } = {}
 local _lastGrindJumpTrigger: { [Model]: number } = {}
 local _grindEnterEndAt: { [Model]: number } = {}
+local _smoothClimbPitch: number = 0
+local _smoothClimbYaw: number = 0
+local _smoothHeadPitch: number = 0
+local _smoothHeadYaw: number = 0
 
 local PARKOUR_KEYS = {
 	"LedgeHangIdle",
@@ -1142,12 +1146,12 @@ local function onPreSimulation(dt: number)
 			if playedCustom then
 				restoreRig(rig)
 				local pitch = if isLocal then localPitch else 0
-				if state.AimWeight > 0.01 or state.Action == "Bolt" then
+				if state.AimWeight > 0.01 or state.Action == "LightningBolt" then
 					local upperOffsets = newIdentityOffsets()
 					if state.AimWeight > 0.01 then
 						accumulateAimStance(rig, upperOffsets, state.AimWeight, pitch)
 					end
-					if state.Action == "Bolt" then
+					if state.Action == "LightningBolt" then
 						local boltProg = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
 						accumulateLightningRecoil(rig, upperOffsets, boltProg, pitch, state.AimWeight)
 					end
@@ -1189,41 +1193,65 @@ local function onPreSimulation(dt: number)
 			if playedCustom then
 				restoreRig(rig)
 				if isAimingLedge and not mantling and not windingUp then
-					-- Procedural pitch & yaw tracking on Waist, Neck, and ONLY the active aiming arm
+					-- World-aligned procedural pitch & yaw reticle tracking on Waist, Neck, and ONLY the active aiming arm
 					-- (opposite gripping arm stays untouched so it remains anchored to the sill)
-					local pitch = localPitch
-					local trackYaw = 0
+					local targetPitch = localPitch
+					local targetYaw = 0
 					local cam = workspace.CurrentCamera
 					local rootPart = character:FindFirstChild("HumanoidRootPart")
+					local upperTorso = character:FindFirstChild("UpperTorso")
 					if cam and rootPart and rootPart:IsA("BasePart") then
 						local wallOutRaw = Vector3.new(-rootPart.CFrame.LookVector.X, 0, -rootPart.CFrame.LookVector.Z)
 						local charRightRaw = Vector3.new(rootPart.CFrame.RightVector.X, 0, rootPart.CFrame.RightVector.Z)
 						local camFlatRaw = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 						if wallOutRaw.Magnitude > 1e-3 and charRightRaw.Magnitude > 1e-3 and camFlatRaw.Magnitude > 1e-3 then
 							local rawYaw = math.atan2(-camFlatRaw.Unit:Dot(charRightRaw.Unit), camFlatRaw.Unit:Dot(wallOutRaw.Unit))
-							trackYaw = math.clamp(rawYaw, -math.rad(60), math.rad(60))
+							targetYaw = math.clamp(rawYaw, -math.rad(65), math.rad(65))
 						end
 					end
 
+					local trackAlpha = 1 - math.exp(-16 * dt)
+					_smoothClimbPitch += (targetPitch - _smoothClimbPitch) * trackAlpha
+					_smoothClimbYaw += (targetYaw - _smoothClimbYaw) * trackAlpha
+
 					local recoilPitch = 0
 					local recoilElbow = 0
-					if state.Action == "Bolt" then
+					if state.Action == "LightningBolt" then
 						local p = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
 						local kick = math.sin(p * math.pi)
-						recoilPitch = math.rad(20) * kick
+						recoilPitch = math.rad(22) * kick
 						recoilElbow = math.rad(-14) * kick
 					end
 
 					local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
-					applyEntryOffset(rig.TorsoJoint, CFrame.Angles(pitch * 0.28, trackYaw * 0.42, 0), isThrottled)
-					applyEntryOffset(rig.Neck, CFrame.Angles(pitch * 0.42, trackYaw * 0.35, 0), isThrottled)
+					-- Compute camera pitch axis in UpperTorso local space so arm pitches cleanly up/down
+					-- regardless of how LedgeAimRight/LedgeAimLeft twists the torso
+					local armPitchAxis = Vector3.xAxis
+					if cam and upperTorso and upperTorso:IsA("BasePart") then
+						local camRightInTorso = upperTorso.CFrame:VectorToObjectSpace(cam.CFrame.RightVector)
+						local flatAxis = Vector3.new(camRightInTorso.X, 0, camRightInTorso.Z)
+						if flatAxis.Magnitude > 1e-3 then
+							armPitchAxis = flatAxis.Unit
+						end
+					end
+
+					local torsoOffset = CFrame.Angles(_smoothClimbPitch * 0.25, _smoothClimbYaw * 0.45, 0)
+					local neckOffset = CFrame.Angles(_smoothClimbPitch * 0.35, _smoothClimbYaw * 0.30, 0)
+					local armOffset = CFrame.fromAxisAngle(Vector3.yAxis, _smoothClimbYaw * 0.55)
+						* CFrame.fromAxisAngle(armPitchAxis, _smoothClimbPitch * 0.85 + recoilPitch)
+
+					applyEntryOffset(rig.TorsoJoint, torsoOffset, isThrottled)
+					applyEntryOffset(rig.Neck, neckOffset, isThrottled)
 					if climbAimSide == -1 then
-						applyEntryOffset(rig.LeftShoulder, CFrame.Angles(pitch * 0.72 + recoilPitch, trackYaw * 0.48, 0), isThrottled)
+						applyEntryOffset(rig.LeftShoulder, armOffset, isThrottled)
 						applyEntryOffset(rig.LeftElbow, CFrame.Angles(recoilElbow, 0, 0), isThrottled)
 					else
-						applyEntryOffset(rig.RightShoulder, CFrame.Angles(pitch * 0.72 + recoilPitch, trackYaw * 0.48, 0), isThrottled)
+						applyEntryOffset(rig.RightShoulder, armOffset, isThrottled)
 						applyEntryOffset(rig.RightElbow, CFrame.Angles(recoilElbow, 0, 0), isThrottled)
 					end
+				else
+					_smoothClimbPitch = 0
+					_smoothClimbYaw = 0
 				end
 			else
 				applyAbsoluteLedgePose(rig, mantling, windingUp)
@@ -1318,6 +1346,32 @@ local function onPreSimulation(dt: number)
 				local progress = math.clamp((now - state.ActionStart) / math.max(state.ActionDuration, 0.01), 0, 1)
 				accumulateLightningRecoil(rig, offsets, progress, pitch, state.AimWeight)
 				activePose = "LightningBolt"
+			end
+			if isLocal and activePose == "Idle" then
+				-- Procedural head-only camera tracking while moving/idling normally (clamped +-55 deg yaw, +-30 deg pitch)
+				local targetHeadYaw = 0
+				local targetHeadPitch = 0
+				local cam = workspace.CurrentCamera
+				local rootPart = character:FindFirstChild("HumanoidRootPart")
+				if cam and rootPart and rootPart:IsA("BasePart") then
+					local camLocal = rootPart.CFrame:VectorToObjectSpace(cam.CFrame.LookVector)
+					local rawYaw = math.atan2(-camLocal.X, -camLocal.Z)
+					if math.abs(rawYaw) <= math.rad(110) then
+						targetHeadYaw = math.clamp(rawYaw, -math.rad(55), math.rad(55))
+						targetHeadPitch = math.clamp(math.asin(math.clamp(camLocal.Y, -0.95, 0.95)), -math.rad(30), math.rad(30))
+					end
+				end
+				local headAlpha = 1 - math.exp(-10 * dt)
+				_smoothHeadYaw += (targetHeadYaw - _smoothHeadYaw) * headAlpha
+				_smoothHeadPitch += (targetHeadPitch - _smoothHeadPitch) * headAlpha
+				if rig.IsR15 then
+					offsets.Neck = blendInto(offsets.Neck, CFrame.Angles(_smoothHeadPitch, _smoothHeadYaw, 0), 1)
+				else
+					offsets.Neck = blendInto(offsets.Neck, CFrame.Angles(0, 0, -_smoothHeadYaw), 1)
+				end
+			elseif isLocal then
+				_smoothHeadYaw = 0
+				_smoothHeadPitch = 0
 			end
 		end
 
