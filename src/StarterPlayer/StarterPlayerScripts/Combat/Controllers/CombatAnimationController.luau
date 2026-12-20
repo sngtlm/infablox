@@ -109,21 +109,21 @@ local PARKOUR_LOOPED: { [string]: boolean } = {
 }
 
 local PARKOUR_FADE: { [string]: number } = {
-	LedgeHangIdle = 0.14,
-	LedgeShimmyLeft = 0.12,
-	LedgeShimmyRight = 0.12,
+	LedgeHangIdle = 0.11,
+	LedgeShimmyLeft = 0.11,
+	LedgeShimmyRight = 0.11,
 	LedgeReachLeft = 0.12,
 	LedgeReachRight = 0.12,
-	LedgeAimLeft = 0.14,
-	LedgeAimRight = 0.14,
-	LedgeJumpCoil = 0.10,
-	LedgeJumpUp = 0.10,
-	LedgeMantle = 0.10,
-	RailSlideEnter = 0.08,
-	RailSlideLoop = 0.10,
-	RailSlideLeanLeft = 0.10,
-	RailSlideLeanRight = 0.10,
-	RailSlideJump = 0.08,
+	LedgeAimLeft = 0.10,
+	LedgeAimRight = 0.10,
+	LedgeJumpCoil = 0.07,
+	LedgeJumpUp = 0.06,
+	LedgeMantle = 0.06,
+	RailSlideEnter = 0.05,
+	RailSlideLoop = 0.09,
+	RailSlideLeanLeft = 0.13,
+	RailSlideLeanRight = 0.13,
+	RailSlideJump = 0.06,
 }
 
 local function registerCustomAnimations()
@@ -303,7 +303,7 @@ local function playCustomAnimation(casterUserId: number, animKey: string, durati
 end
 
 local MAX_PITCH_RAD = math.rad(45)
-local AIM_BLEND_SPEED = 14
+local AIM_BLEND_SPEED = 20
 local DRAIN_BLEND_SPEED = 13
 local THRUSTERS_BLEND_SPEED = 14
 local STAGGER_BLEND_SPEED = 16
@@ -1278,7 +1278,8 @@ local function onPreSimulation(dt: number)
 
 		if isLocal and localPlayer and localPlayer:GetAttribute("IsGrinding") == true then
 			if not _grindEnterEndAt[character] then
-				_grindEnterEndAt[character] = now + 0.20
+				-- Begin crossfading out of 0.200s RailSlideEnter right before end so deeper crouch blends cleanly with zero pop
+				_grindEnterEndAt[character] = now + 0.165
 			end
 			local leanDir = localPlayer:GetAttribute("GrindLeanDir")
 			local railKey = if now < _grindEnterEndAt[character]
@@ -1357,26 +1358,26 @@ local function onPreSimulation(dt: number)
 				local isDrainingLedge = state.Action == "Drain" or localPlayer:GetAttribute("IsDraining") == true
 				local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
 
-				-- Brief tactile catch dip on ledge latch to sell mass absorption
+				-- Brief tactile catch dip on ledge latch (tuned subtle so it complements revised LedgeJumpUp without double-dipping)
 				local lastGrabTime = localPlayer:GetAttribute("LastLedgeGrabTime")
 				if type(lastGrabTime) == "number" and not mantling and not windingUp then
 					local grabElapsed = now - lastGrabTime
-					if grabElapsed >= 0 and grabElapsed < 0.18 then
-						local dip = math.sin((grabElapsed / 0.18) * math.pi)
-						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.rad(-10) * dip, 0, 0), isThrottled)
-						applyEntryOffset(rig.RightElbow, CFrame.Angles(math.rad(14) * dip, 0, 0), isThrottled)
-						applyEntryOffset(rig.LeftElbow, CFrame.Angles(math.rad(14) * dip, 0, 0), isThrottled)
+					if grabElapsed >= 0 and grabElapsed < 0.13 then
+						local dip = math.sin((grabElapsed / 0.13) * math.pi)
+						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.rad(-6) * dip, 0, 0), isThrottled)
+						applyEntryOffset(rig.RightElbow, CFrame.Angles(math.rad(8) * dip, 0, 0), isThrottled)
+						applyEntryOffset(rig.LeftElbow, CFrame.Angles(math.rad(8) * dip, 0, 0), isThrottled)
 					end
 				end
 
 				if isDrainingLedge and not mantling and not windingUp then
-					-- One-handed climb drain brace: left hand stays firmly gripping the ledge/AC,
+					-- One-handed climb drain brace: left hand stays firmly anchored on the ledge/AC,
 					-- right arm reaches into the AC housing with electric siphon tremor
 					local tremorX = math.sin(now * 44) * math.rad(4.5)
 					local tremorZ = math.cos(now * 37) * math.rad(4.0)
 					if rig.IsR15 then
-						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.rad(-10), math.rad(-20), 0), isThrottled)
-						applyEntryOffset(rig.Neck, CFrame.Angles(math.rad(-14), math.rad(18), 0), isThrottled)
+						applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.rad(-6), math.rad(-12), 0), isThrottled)
+						applyEntryOffset(rig.Neck, CFrame.Angles(math.rad(-12), math.rad(14), 0), isThrottled)
 						applyEntryAbsolute(rig.RightShoulder, CFrame.Angles(math.rad(72) + tremorX, math.rad(-18), math.rad(16) + tremorZ), 1, isThrottled)
 						applyEntryAbsolute(rig.RightElbow, CFrame.Angles(math.rad(28) + tremorX * 0.5, 0, 0), 1, isThrottled)
 					end
@@ -1386,7 +1387,7 @@ local function onPreSimulation(dt: number)
 					continue
 				elseif (isAimingLedge or state.Action == "LightningBolt") and not mantling and not windingUp then
 					-- Direct 3D world-space reticle aim solver for Waist, Neck (Head), and ONLY the active aiming arm
-					-- (opposite gripping arm stays completely untouched so it remains locked to the sill)
+					-- Keep Waist follow tight (+-8 deg pitch, +-12 deg yaw) so revised LedgeAimRight/Left's planted gripping hand never drifts
 					local targetPitch = localPitch
 					local targetYaw = 0
 					local cam = workspace.CurrentCamera
@@ -1401,7 +1402,7 @@ local function onPreSimulation(dt: number)
 						end
 					end
 
-					local trackAlpha = 1 - math.exp(-18 * dt)
+					local trackAlpha = 1 - math.exp(-20 * dt)
 					_smoothClimbPitch += (targetPitch - _smoothClimbPitch) * trackAlpha
 					_smoothClimbYaw += (targetYaw - _smoothClimbYaw) * trackAlpha
 
@@ -1414,9 +1415,8 @@ local function onPreSimulation(dt: number)
 						recoilElbow = math.rad(16) * kick
 					end
 
-					local isThrottled = rig.Animator ~= nil and rig.Animator.EvaluationThrottled
-					applyEntryOffset(rig.TorsoJoint, CFrame.Angles(math.clamp(_smoothClimbPitch * 0.26, -math.rad(22), math.rad(26)), math.clamp(_smoothClimbYaw * 0.42, -math.rad(35), math.rad(35)), 0), isThrottled)
-
+					-- Leave Astra's planted UpperTorso + gripping arm 100% untouched (zero gripping-hand drift)
+					-- while 3D Neck + active aiming arm solvers track the reticle cleanly
 					local aimPoint = computeReticleAimPoint(character)
 					if aimPoint and rig.IsR15 then
 						solveHeadToAimPoint(rig, aimPoint, 1, isThrottled)
@@ -1442,7 +1442,8 @@ local function onPreSimulation(dt: number)
 				playParkourTrack(character, rig.Animator, "LedgeJumpUp")
 				character:SetAttribute("CombatAnimPose", "LedgeJumpUp")
 			elseif _activeParkourKey[character] and _activeParkourKey[character] ~= "LedgeJumpUp" and _activeParkourKey[character] ~= "RailSlideJump" then
-				stopParkourTracks(character, nil, 0.12)
+				local exitFade = if _activeParkourKey[character] == "LedgeMantle" then 0.05 else 0.10
+				stopParkourTracks(character, nil, exitFade)
 			end
 		end
 		restoreEntry(rig.RightHip)

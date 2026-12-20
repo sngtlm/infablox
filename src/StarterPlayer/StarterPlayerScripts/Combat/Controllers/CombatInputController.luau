@@ -720,7 +720,7 @@ local function startMantle(character: Model, humanoid: Humanoid, root: BasePart)
 	local floorHit = workspace:Raycast(inwardSpot + Vector3.new(0, 2.5, 0), Vector3.new(0, -6.5, 0), rayParams)
 	local landY = if floorHit and floorHit.Normal.Y >= 0.7 then floorHit.Position.Y else _ledgeTopPos.Y
 
-	_mantleEndPos = Vector3.new(inwardSpot.X, landY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25, inwardSpot.Z)
+	_mantleEndPos = Vector3.new(inwardSpot.X, landY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.04, inwardSpot.Z)
 
 	local lp = Players.LocalPlayer
 	if lp then
@@ -1461,15 +1461,19 @@ local function onTraversalHeartbeat(dt: number)
 		_mantleElapsed += dt
 		local alpha = math.clamp(_mantleElapsed / math.max(0.05, parkourCfg.MantleDuration), 0, 1)
 		local smooth = alpha * alpha * (3 - 2 * alpha)
-		local pos = _mantleStartPos:Lerp(_mantleEndPos, smooth) + Vector3.new(0, math.sin(alpha * math.pi) * 0.6, 0)
+		local pos = _mantleStartPos:Lerp(_mantleEndPos, smooth) + Vector3.new(0, math.sin(alpha * math.pi) * 0.45, 0)
 		root.CFrame = CFrame.lookAt(pos, pos - _ledgeWallNormal)
-		root.AssemblyLinearVelocity = Vector3.zero
 		if alpha >= 1 then
 			_isMantling = false
-			_parkourCooldownUntil = os.clock() + 0.15
+			_parkourCooldownUntil = os.clock() + 0.08
+			-- Resume locomotion immediately on completion with zero frozen end-frame tail
+			local carryVel = if UserInputService:IsKeyDown(Enum.KeyCode.W) then (-_ledgeWallNormal * 6) else Vector3.zero
+			root.AssemblyLinearVelocity = carryVel
 			if lp then
 				lp:SetAttribute("IsMantling", false)
 			end
+		else
+			root.AssemblyLinearVelocity = Vector3.zero
 		end
 		return
 	end
@@ -1479,9 +1483,10 @@ local function onTraversalHeartbeat(dt: number)
 			_ledgeWindupElapsed += dt
 			local windupDur = if _ledgeWindupAction == "SideHop"
 				then math.max(0.05, parkourCfg.LedgeSideHopWindup)
+				elseif _ledgeWindupAction == "Mantle" then 0.10
 				else math.max(0.05, parkourCfg.LedgeJumpWindup)
 			local coilAlpha = math.clamp(_ledgeWindupElapsed / windupDur, 0, 1)
-			local coilDrop = math.sin(coilAlpha * math.pi * 0.5) * (if _ledgeWindupAction == "SideHop" then 0.28 else 0.42)
+			local coilDrop = math.sin(coilAlpha * math.pi * 0.5) * (if _ledgeWindupAction == "SideHop" then 0.28 elseif _ledgeWindupAction == "Mantle" then 0.24 else 0.42)
 			local coilPos = _ledgeHangPos - Vector3.new(0, coilDrop, 0)
 			root.CFrame = CFrame.lookAt(coilPos, coilPos - _ledgeWallNormal)
 			root.AssemblyLinearVelocity = Vector3.zero
@@ -1684,7 +1689,7 @@ local function onTraversalHeartbeat(dt: number)
 		local railPoint = rail.Position + axis * _grindT
 		-- Flush boot soles cleanly onto the top surface of the thin 0.14-stud tramway contact wire
 		local wireTopOffset = rail.Size.Y * 0.5
-		local rideHeight = humanoid.HipHeight + (root.Size.Y * 0.5) + wireTopOffset + 0.04
+		local rideHeight = humanoid.HipHeight + (root.Size.Y * 0.5) + wireTopOffset + 0.08
 		local targetPos = railPoint + Vector3.new(0, rideHeight, 0)
 
 		local leanDir = getHeldLateralInput()
