@@ -252,6 +252,12 @@ local function onRenderStep(dt: number)
 	if poleRiding then
 		targetFov = CAMERA.DefaultFov + 6
 	end
+	if isGrinding and not _isAiming and not draining then
+		local boostAlphaAttr = player:GetAttribute("GrindBoostAlpha")
+		if type(boostAlphaAttr) == "number" and boostAlphaAttr > 0.005 then
+			targetFov += 5.5 * math.clamp(boostAlphaAttr, 0, 1)
+		end
+	end
 	targetFov += _slingshotFovOffset
 	local kick = player:GetAttribute("LastWallJumpTime")
 	if typeof(kick) == "number" and locked and not (draining or _isAiming or traversal) then

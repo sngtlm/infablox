@@ -85,6 +85,7 @@ local PARKOUR_KEYS = {
 	"LedgeMantle",
 	"RailSlideEnter",
 	"RailSlideLoop",
+	"RailSlideBoost",
 	"RailSlideLeanLeft",
 	"RailSlideLeanRight",
 	"RailSlideJump",
@@ -103,6 +104,7 @@ local PARKOUR_LOOPED: { [string]: boolean } = {
 	LedgeMantle = false,
 	RailSlideEnter = false,
 	RailSlideLoop = true,
+	RailSlideBoost = true,
 	RailSlideLeanLeft = true,
 	RailSlideLeanRight = true,
 	RailSlideJump = false,
@@ -121,6 +123,7 @@ local PARKOUR_FADE: { [string]: number } = {
 	LedgeMantle = 0.06,
 	RailSlideEnter = 0.05,
 	RailSlideLoop = 0.09,
+	RailSlideBoost = 0.11,
 	RailSlideLeanLeft = 0.13,
 	RailSlideLeanRight = 0.13,
 	RailSlideJump = 0.06,
@@ -152,6 +155,7 @@ local function registerCustomAnimations()
 		"LedgeMantle",
 		"RailSlideEnter",
 		"RailSlideLoop",
+		"RailSlideBoost",
 		"RailSlideLeanLeft",
 		"RailSlideLeanRight",
 		"RailSlideJump",
@@ -1282,10 +1286,12 @@ local function onPreSimulation(dt: number)
 				_grindEnterEndAt[character] = now + 0.165
 			end
 			local leanDir = localPlayer:GetAttribute("GrindLeanDir")
+			local isBoosting = localPlayer:GetAttribute("IsGrindBoosting") == true
 			local railKey = if now < _grindEnterEndAt[character]
 				then "RailSlideEnter"
 				elseif leanDir == -1 then "RailSlideLeanLeft"
 				elseif leanDir == 1 then "RailSlideLeanRight"
+				elseif isBoosting then "RailSlideBoost"
 				else "RailSlideLoop"
 
 			local playedCustom = playParkourTrack(character, rig.Animator, railKey)

@@ -40,6 +40,14 @@ type ActiveBoltProjectile = {
 local _activeDrainVfx: { [number]: ActiveDrainVfx } = {}
 local _activeThrusterVfx: { [number]: { Instance } } = {}
 local _activeGrindVfx: { [number]: { Instance } } = {}
+type GrindBoostHandBundle = {
+	Instances: { Instance },
+	Beams: { Beam },
+	HazeEmitters: { ParticleEmitter },
+	SparkEmitters: { ParticleEmitter },
+	Lights: { PointLight },
+}
+local _activeGrindBoostVfx: { [number]: GrindBoostHandBundle } = {}
 type ActiveGrenadeVfx = {
 	Folder: Folder,
 	Core: Part,
@@ -1514,7 +1522,203 @@ local function renderGrenadeDetonateVfx(origin: Vector3, radius: number, alignme
 	end)
 end
 
+local function stopGrindBoostHandVfx(casterUserId: number, immediate: boolean)
+	local bundle = _activeGrindBoostVfx[casterUserId]
+	if not bundle then
+		return
+	end
+	_activeGrindBoostVfx[casterUserId] = nil
+
+	for _, beam in bundle.Beams do
+		if beam.Parent then
+			beam.Enabled = false
+		end
+	end
+	for _, em in bundle.HazeEmitters do
+		if em.Parent then
+			em.Enabled = false
+		end
+	end
+	for _, em in bundle.SparkEmitters do
+		if em.Parent then
+			em.Enabled = false
+		end
+	end
+	for _, lt in bundle.Lights do
+		if lt.Parent then
+			lt.Enabled = false
+		end
+	end
+
+	local function destroyAll()
+		for _, inst in bundle.Instances do
+			if inst.Parent then
+				inst:Destroy()
+			end
+		end
+	end
+
+	if immediate then
+		destroyAll()
+	else
+		task.delay(0.28, destroyAll)
+	end
+end
+
+local function startGrindBoostHandVfx(casterUserId: number, alignment: KarmaAlignment?)
+	if _activeGrindBoostVfx[casterUserId] then
+		return
+	end
+	local player = Players:GetPlayerByUserId(casterUserId)
+	local character = if player then player.Character else nil
+	if not character then
+		return
+	end
+	local palette = getPalette(alignment)
+
+	local created: { Instance } = {}
+	local beams: { Beam } = {}
+	local hazeEmitters: { ParticleEmitter } = {}
+	local sparkEmitters: { ParticleEmitter } = {}
+	local lights: { PointLight } = {}
+
+	local handDefs: { { Hand: BasePart, Forearm: BasePart, PalmOffset: Vector3, WristOffset: Vector3 } } = {}
+	local leftHand = character:FindFirstChild("LeftHand")
+	local rightHand = character:FindFirstChild("RightHand")
+	local leftLower = character:FindFirstChild("LeftLowerArm")
+	local rightLower = character:FindFirstChild("RightLowerArm")
+	if leftHand and leftHand:IsA("BasePart") and rightHand and rightHand:IsA("BasePart") then
+		table.insert(handDefs, {
+			Hand = leftHand,
+			Forearm = if leftLower and leftLower:IsA("BasePart") then leftLower else leftHand,
+			PalmOffset = Vector3.new(0, -leftHand.Size.Y * 0.25, 0),
+			WristOffset = Vector3.new(0, 0.35, 0),
+		})
+		table.insert(handDefs, {
+			Hand = rightHand,
+			Forearm = if rightLower and rightLower:IsA("BasePart") then rightLower else rightHand,
+			PalmOffset = Vector3.new(0, -rightHand.Size.Y * 0.25, 0),
+			WristOffset = Vector3.new(0, 0.35, 0),
+		})
+	else
+		local leftArm = character:FindFirstChild("Left Arm")
+		local rightArm = character:FindFirstChild("Right Arm")
+		if leftArm and leftArm:IsA("BasePart") then
+			table.insert(handDefs, {
+				Hand = leftArm,
+				Forearm = leftArm,
+				PalmOffset = Vector3.new(0, -0.95, 0),
+				WristOffset = Vector3.new(0, -0.25, 0),
+			})
+		end
+		if rightArm and rightArm:IsA("BasePart") then
+			table.insert(handDefs, {
+				Hand = rightArm,
+				Forearm = rightArm,
+				PalmOffset = Vector3.new(0, -0.95, 0),
+				WristOffset = Vector3.new(0, -0.25, 0),
+			})
+		end
+	end
+
+	for _, def in handDefs do
+		local palmAtt = Instance.new("Attachment")
+		palmAtt.Name = "GrindBoostPalmAtt"
+		palmAtt.Position = def.PalmOffset
+		palmAtt.Parent = def.Hand
+		table.insert(created, palmAtt)
+
+		local wristAtt = Instance.new("Attachment")
+		wristAtt.Name = "GrindBoostWristAtt"
+		wristAtt.Position = def.WristOffset
+		wristAtt.Parent = def.Forearm
+		table.insert(created, wristAtt)
+
+		local light = Instance.new("PointLight")
+		light.Name = "GrindBoostHandLight"
+		light.Color = palette.Light
+		light.Brightness = 3.0
+		light.Range = 9
+		light.Parent = palmAtt
+		table.insert(created, light)
+		table.insert(lights, light)
+
+		-- Soft additive electric haze aura around each palm
+		local haze = Instance.new("ParticleEmitter")
+		haze.Name = "GrindBoostHaze"
+		haze.Color = ColorSequence.new(palette.Primary, palette.Secondary)
+		haze.LightEmission = 1
+		haze.LightInfluence = 0
+		haze.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.55),
+			NumberSequenceKeypoint.new(0.5, 1.05),
+			NumberSequenceKeypoint.new(1, 0.25),
+		})
+		haze.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.72),
+			NumberSequenceKeypoint.new(0.4, 0.58),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		haze.Lifetime = NumberRange.new(0.14, 0.24)
+		haze.Speed = NumberRange.new(1.5, 4.5)
+		haze.SpreadAngle = Vector2.new(180, 180)
+		haze.Rate = 28
+		haze.Parent = palmAtt
+		table.insert(created, haze)
+		table.insert(hazeEmitters, haze)
+
+		-- Trailing propulsion sparks streaming behind the swept-back hands
+		local sparks = Instance.new("ParticleEmitter")
+		sparks.Name = "GrindBoostSparks"
+		sparks.Color = ColorSequence.new(palette.Core, palette.Primary)
+		sparks.LightEmission = 1
+		sparks.LightInfluence = 0
+		sparks.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.22),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		sparks.Lifetime = NumberRange.new(0.10, 0.20)
+		sparks.Speed = NumberRange.new(10, 22)
+		sparks.EmissionDirection = Enum.NormalId.Back
+		sparks.SpreadAngle = Vector2.new(32, 32)
+		sparks.Rate = 38
+		sparks.Parent = palmAtt
+		table.insert(created, sparks)
+		table.insert(sparkEmitters, sparks)
+
+		-- Two short crackling hand-to-wrist electric arcs
+		for arcIdx = 1, 2 do
+			local arc = Instance.new("Beam")
+			arc.Name = "GrindBoostArc_" .. tostring(arcIdx)
+			arc.Attachment0 = wristAtt
+			arc.Attachment1 = palmAtt
+			arc.Color = ColorSequence.new(if arcIdx == 1 then palette.Core else palette.Primary, palette.Primary)
+			arc.LightEmission = 1
+			arc.LightInfluence = 0
+			arc.FaceCamera = true
+			arc.Segments = 8
+			arc.Width0 = if arcIdx == 1 then 0.14 else 0.26
+			arc.Width1 = if arcIdx == 1 then 0.08 else 0.16
+			arc.Transparency = NumberSequence.new(if arcIdx == 1 then 0.05 else 0.35)
+			arc.CurveSize0 = if arcIdx == 1 then 0.55 else -0.65
+			arc.CurveSize1 = if arcIdx == 1 then -0.45 else 0.55
+			arc.Parent = def.Hand
+			table.insert(created, arc)
+			table.insert(beams, arc)
+		end
+	end
+
+	_activeGrindBoostVfx[casterUserId] = {
+		Instances = created,
+		Beams = beams,
+		HazeEmitters = hazeEmitters,
+		SparkEmitters = sparkEmitters,
+		Lights = lights,
+	}
+end
+
 local function cleanupGrindVfx(casterUserId: number)
+	stopGrindBoostHandVfx(casterUserId, true)
 	local list = _activeGrindVfx[casterUserId]
 	if not list then
 		return
@@ -2493,6 +2697,44 @@ function CombatVfxController.Start(stateSyncRemote: RemoteEvent, vfxBroadcastRem
 							inst.Color = polePalette.Light
 						end
 					end
+				end
+
+				local wantsBoostVfx = localPlayer:GetAttribute("IsGrinding") == true
+					and localPlayer:GetAttribute("IsGrindBoosting") == true
+				if wantsBoostVfx then
+					if not _activeGrindBoostVfx[localPlayer.UserId] then
+						startGrindBoostHandVfx(localPlayer.UserId, getLocalKarmaAlignment())
+					end
+					local bundle = _activeGrindBoostVfx[localPlayer.UserId]
+					if bundle then
+						local hazeSeq = ColorSequence.new(polePalette.Primary, polePalette.Secondary)
+						local sparkSeq = ColorSequence.new(polePalette.Core, polePalette.Primary)
+						for idx, beam in bundle.Beams do
+							if beam.Parent then
+								beam.Color = if (idx % 2 == 1) then sparkSeq else hazeSeq
+								local sign = if (idx % 2 == 1) then 1 else -1
+								beam.CurveSize0 = sign * (0.45 + 0.55 * math.sin(now * 42 + idx * 1.9))
+								beam.CurveSize1 = -sign * (0.40 + 0.50 * math.cos(now * 37 + idx * 2.3))
+							end
+						end
+						for _, em in bundle.HazeEmitters do
+							if em.Parent then
+								em.Color = hazeSeq
+							end
+						end
+						for _, em in bundle.SparkEmitters do
+							if em.Parent then
+								em.Color = sparkSeq
+							end
+						end
+						for _, lt in bundle.Lights do
+							if lt.Parent then
+								lt.Color = polePalette.Light
+							end
+						end
+					end
+				elseif _activeGrindBoostVfx[localPlayer.UserId] then
+					stopGrindBoostHandVfx(localPlayer.UserId, false)
 				end
 			end
 			local ridePulse = 0.5 + 0.5 * math.sin(now * 16)

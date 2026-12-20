@@ -40,6 +40,9 @@ local _isGrinding: boolean = false
 local _grindRail: BasePart? = nil
 local _grindT: number = 0
 local _grindSign: number = 1
+local _grindCurrentSpeed: number = 0
+local _isGrindBoosting: boolean = false
+local _grindBoostAlpha: number = 0
 local _grindRegrabReadyAt: number = 0
 local _grindJumpTriggerCount: number = 0
 local _isLedgeHanging: boolean = false
@@ -497,12 +500,17 @@ local function stopGrinding(exitVelocity: Vector3?, sendRemote: boolean)
 	end
 	_isGrinding = false
 	_grindRail = nil
+	_grindCurrentSpeed = 0
+	_isGrindBoosting = false
+	_grindBoostAlpha = 0
 	_grindRegrabReadyAt = os.clock() + CombatConfig.Grind.RegrabCooldown
 
 	local lp = Players.LocalPlayer
 	if lp then
 		lp:SetAttribute("IsGrinding", false)
 		lp:SetAttribute("GrindLeanDir", 0)
+		lp:SetAttribute("IsGrindBoosting", false)
+		lp:SetAttribute("GrindBoostAlpha", 0)
 		local char = lp.Character
 		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
 		if exitVelocity and root and root:IsA("BasePart") then
@@ -1278,7 +1286,12 @@ local function resetMovement()
 	player:SetAttribute("LedgeReachDir", 0)
 	player:SetAttribute("ClimbAimSide", 0)
 	player:SetAttribute("LedgeWallNormal", nil)
+	player:SetAttribute("IsGrindBoosting", false)
+	player:SetAttribute("GrindBoostAlpha", 0)
 	player:SetAttribute("LastWallJumpTime", nil)
+	_grindCurrentSpeed = 0
+	_isGrindBoosting = false
+	_grindBoostAlpha = 0
 	local humanoid, speed = _speedHumanoid, _originalSpeed
 	if humanoid and humanoid.Parent and speed and humanoid.WalkSpeed > 0 then
 		humanoid.WalkSpeed = speed
@@ -1678,10 +1691,31 @@ local function onTraversalHeartbeat(dt: number)
 
 		local axis, halfLen = getRailAxisAndHalfLen(rail)
 		local travelDir = axis * _grindSign
-		_grindT += _grindSign * grindCfg.GrindSpeed * dt
+
+		local coastSpeed = grindCfg.GrindCoastSpeed
+		local boostSpeed = grindCfg.GrindBoostSpeed
+		local boostHeld = UserInputService:IsKeyDown(Enum.KeyCode.W)
+		if boostHeld then
+			_grindCurrentSpeed = math.min(boostSpeed, _grindCurrentSpeed + grindCfg.GrindBoostAccel * dt)
+		else
+			_grindCurrentSpeed = math.max(coastSpeed, _grindCurrentSpeed - grindCfg.GrindBoostDecel * dt)
+		end
+		local speedSpan = math.max(1, boostSpeed - coastSpeed)
+		_grindBoostAlpha = math.clamp((_grindCurrentSpeed - coastSpeed) / speedSpan, 0, 1)
+		_isGrindBoosting = boostHeld
+
+		if lp then
+			if lp:GetAttribute("IsGrindBoosting") ~= _isGrindBoosting then
+				lp:SetAttribute("IsGrindBoosting", _isGrindBoosting)
+			end
+			lp:SetAttribute("GrindBoostAlpha", _grindBoostAlpha)
+		end
+
+		_grindT += _grindSign * _grindCurrentSpeed * dt
 
 		if math.abs(_grindT) >= halfLen then
-			local exitVel = travelDir * grindCfg.RailEndExitBoost + Vector3.new(0, 14, 0)
+			local exitSpeed = math.max(grindCfg.RailEndExitBoost, _grindCurrentSpeed * 0.85)
+			local exitVel = travelDir * exitSpeed + Vector3.new(0, 14, 0)
 			stopGrinding(exitVel, true)
 			return
 		end
@@ -1748,6 +1782,9 @@ local function onTraversalHeartbeat(dt: number)
 			_grindSign = if refDir:Dot(bestAxis) >= 0 then 1 else -1
 			_grindRail = bestRail
 			_grindT = bestT
+			_grindCurrentSpeed = grindCfg.GrindCoastSpeed
+			_isGrindBoosting = false
+			_grindBoostAlpha = 0
 			_hasUsedWallJump = false
 			_isGrinding = true
 			_thrusterElapsed = 0
@@ -1755,6 +1792,8 @@ local function onTraversalHeartbeat(dt: number)
 
 			if lp then
 				lp:SetAttribute("IsGrinding", true)
+				lp:SetAttribute("IsGrindBoosting", false)
+				lp:SetAttribute("GrindBoostAlpha", 0)
 				CombatVfxController.StartGrindVfx(lp.UserId)
 			end
 			local remote = _actionRemote

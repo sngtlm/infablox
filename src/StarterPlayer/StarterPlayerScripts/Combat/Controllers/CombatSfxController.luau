@@ -453,7 +453,115 @@ local function onStateSync(snapshot: CombatStateSnapshot)
 	_localEnergyRatio = math.clamp(snapshot.Energy / maxEnergy, 0, 1)
 end
 
+local _grindBoostPrimary: Sound? = nil
+local _grindBoostSecondary: Sound? = nil
+
+local function stopGrindBoostSound(immediate: boolean)
+	local p = _grindBoostPrimary
+	local s = _grindBoostSecondary
+	_grindBoostPrimary = nil
+	_grindBoostSecondary = nil
+	if not p and not s then
+		return
+	end
+	local function destroyBoth()
+		if p and p.Parent then
+			p:Stop()
+			p:Destroy()
+		end
+		if s and s.Parent then
+			s:Stop()
+			s:Destroy()
+		end
+	end
+	if immediate then
+		destroyBoth()
+		return
+	end
+	local fadeInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	if p and p.Parent then
+		TweenService:Create(p, fadeInfo, { Volume = 0 }):Play()
+	end
+	if s and s.Parent then
+		TweenService:Create(s, fadeInfo, { Volume = 0 }):Play()
+	end
+	task.delay(0.18, destroyBoth)
+end
+
+local function startGrindBoostSound(userId: number)
+	if _grindBoostPrimary then
+		return
+	end
+	local spec = CombatConfig.Audio.GrindBoostLoop
+	if spec.SoundId == "" then
+		return
+	end
+	local root = getCasterRoot(userId)
+	if not root then
+		return
+	end
+	local primary = Instance.new("Sound")
+	primary.Name = "Sfx_GrindBoostLoop"
+	configureLayerSound(primary, spec.SoundId, 0, spec.BasePitch, 0, spec.RollOffMaxDistance, true, spec.Distortion, spec.Eq)
+	primary.Parent = root
+	local ok = pcall(function()
+		primary:Play()
+	end)
+	if not ok then
+		primary:Destroy()
+		return
+	end
+	_grindBoostPrimary = primary
+	local fadeInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(primary, fadeInfo, { Volume = spec.Volume }):Play()
+
+	if spec.SecondaryLayer and spec.SecondaryLayer.SoundId ~= "" then
+		local sec = spec.SecondaryLayer
+		local arc = Instance.new("Sound")
+		arc.Name = "Sfx_GrindBoostArc"
+		configureLayerSound(arc, sec.SoundId, 0, sec.BasePitch, 0, spec.RollOffMaxDistance, true, sec.Distortion, sec.Eq)
+		arc.Parent = root
+		local okSec = pcall(function()
+			arc:Play()
+		end)
+		if okSec then
+			_grindBoostSecondary = arc
+			TweenService:Create(arc, fadeInfo, { Volume = sec.Volume }):Play()
+		else
+			arc:Destroy()
+		end
+	end
+end
+
 local function onRenderStepped(dt: number)
+	local lp = Players.LocalPlayer
+	if lp then
+		local isGrinding = lp:GetAttribute("IsGrinding") == true
+		local isBoosting = isGrinding and lp:GetAttribute("IsGrindBoosting") == true
+		local boostAlphaAttr = lp:GetAttribute("GrindBoostAlpha")
+		local boostAlpha = if isGrinding and type(boostAlphaAttr) == "number" then math.clamp(boostAlphaAttr, 0, 1) else 0
+
+		local activeGrind = _activeGrindSounds[lp.UserId]
+		if activeGrind and activeGrind.Primary.Parent then
+			local baseP = CombatConfig.Audio.GrindLoop.BasePitch
+			activeGrind.Primary.PlaybackSpeed = baseP * (0.88 + boostAlpha * 0.30)
+		end
+
+		if isBoosting then
+			if not _grindBoostPrimary then
+				startGrindBoostSound(lp.UserId)
+			end
+			if _grindBoostPrimary and _grindBoostPrimary.Parent then
+				_grindBoostPrimary.PlaybackSpeed = CombatConfig.Audio.GrindBoostLoop.BasePitch * (0.95 + boostAlpha * 0.32)
+			end
+			if _grindBoostSecondary and _grindBoostSecondary.Parent and CombatConfig.Audio.GrindBoostLoop.SecondaryLayer then
+				_grindBoostSecondary.PlaybackSpeed = CombatConfig.Audio.GrindBoostLoop.SecondaryLayer.BasePitch * (0.95 + boostAlpha * 0.25)
+			end
+		elseif _grindBoostPrimary then
+			stopGrindBoostSound(false)
+		end
+	end
+
 	if next(_activeDrainSounds) == nil then
 		return
 	end
@@ -973,6 +1081,7 @@ end
 
 function CombatSfxController.Stop()
 	CombatSfxController.StopPoleRide(nil)
+	stopGrindBoostSound(true)
 	for _, conn in _connections do
 		conn:Disconnect()
 	end
