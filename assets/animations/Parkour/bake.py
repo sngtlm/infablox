@@ -1,112 +1,137 @@
-"""Run with Blender 5.3. Bake the R15 pose channels and export local joint rotations."""
-import bpy as b, math, json
-from mathutils import Matrix as M, Vector as V
-from math import sin, cos, pi, radians
+"""Bake the ten connected wall actions. Use Blender in background with factory startup."""
+import sys
+sys.dont_write_bytecode = True
 from pathlib import Path
-D=Path(__file__).resolve().parent
-s=b.context.scene
-for obj in list(s.objects):
-    if obj.name!='R15' and not obj.name.startswith('Preview '):
-        s.collection.objects.unlink(obj)
-rig=s.objects['R15']
-rig.hide_set(False)
-rig.animation_data_clear()
-for a in list(b.data.actions):a.use_fake_user=False
-s.render.fps=30
-s.render.fps_base=1
-s.timeline_markers.clear()
-s.name='Parkour'
-bones=rig.pose.bones
-B=M(((-1,0,0),(0,0,1),(0,1,0)))
-def R(x=0,y=0,z=0):
-    return M.Rotation(radians(y),3,'Y')@M.Rotation(radians(z),3,'Z')@M.Rotation(radians(x),3,'X')
-def ease(t):
-    return .5-.5*cos(pi*max(0,min(1,t)))
-def sample(keys,t):
-    i=max(k for k in keys if k<=t)
-    j=min(k for k in keys if k>=t)
-    if i==j:return keys[i]
-    f=ease((t-i)/(j-i))
-    return [a+(b-a)*f for a,b in zip(keys[i],keys[j])]
-# pelvic rise, approach, lean, gaze, shoulder, elbow, hand, hip, knee, ankle
-hang=[-.17,.015,-6,21,82,61,-47,51,82,20]
-coil=[-.24,.068,-17,28,98,54,-49,103,132,28]
-reach=[-.07,.018,4,16,148,21,-56,17,39,19]
-keys={
- 'LedgeHangIdle':(60,True,{0:hang,60:hang}),
- 'LedgeJumpCoil':(5,False,{0:hang,2:[-.19,.039,-10,23,86,62,-50,65,96,22],5:coil}),
- 'LedgeJumpUp':(11,False,{0:coil,3:[-.06,.043,-4,22,63,45,-23,36,55,8],5:[.012,-.011,3,15,103,41,-30,-12,21,-14],8:reach,9:reach,11:hang}),
- 'LedgeShimmyLeft':(18,True,{0:hang,18:hang}),
- 'LedgeShimmyRight':(18,True,{0:hang,18:hang}),
- 'LedgeMantle':(12,False,{0:hang,2:[-.12,.061,-16,19,61,71,-39,77,95,15],5:[.026,.11,-35,33,19,77,-36,65,94,17],8:[.076,.078,-44,30,3,24,9,51,77,17],10:[-.09,.02,-26,24,18,22,-13,67,104,26],12:[-.054,0,-13,12,12,25,-7,43,63,19]})}
-def motion(name,i,n,pose):
-    lift,near,lean,gaze,arm,elbow,wrist,hip,knee,ankle=pose
-    phase=2*pi*i/n
-    direction=(-1 if name.endswith('Left') else 1) if 'Shimmy' in name else 0
-    breath=sin(phase) if 'Idle' in name else 0
-    drag=direction*sin(phase)
-    shift=-.037*drag+.009*breath
-    rise=lift+.008*breath-.023*abs(drag)
-    yaw=-9*drag+2*breath
-    head=9*sin(phase)**3 if 'Idle' in name else -18*direction*(1-cos(phase))*.5
-    P=R(lean*.32,yaw,-5*drag)
-    C=R(lean,-yaw*.65,6*drag)
-    r={'HumanoidRootPart':R(),'LowerTorso':P,'UpperTorso':P.transposed()@C,'Head':R(gaze+3*breath,head,-2*drag)}
-    for side,d in [('Left',-1),('Right',1)]:
-        lead=direction*d
-        u=i/n
-        step=sin(pi*min(1,max(0,2*u-(0 if lead>0 else 1))))**2 if lead else 0
-        foot=sin(pi*min(1,max(0,(u-(.1 if lead>0 else .53))/.46)))**2 if lead else 0
-        arc=(ease((u-(0 if lead>0 else .5))*2)-ease(u))*direction
-        pop=sin(pi*u)**2
-        vault=pop if 'Mantle' in name else 0
-        drive=pop if 'JumpUp' in name else 0
-        # Stagger the reaching arm and trailing foot.
-        a=arm+step*17-1.8*breath+d*(drive*12-vault*7)
-        e=elbow+step*13+d*drive*6
-        spread=d*7+arc*64+drag*5
-        r[side+'UpperArm']=C.transposed()@R(a,-d*8,spread)
-        r[side+'LowerArm']=R(e)
-        r[side+'Hand']=R(wrist-step*26,0,-spread*.45)
-        h=hip+d*6+foot*22+d*drive*15+vault*(57 if d==1 else -38)
-        k=knee+foot*25+d*4+vault*(21 if d==1 else -34)
-        r[side+'UpperLeg']=P.transposed()@R(h,-d*8,d*10+arc*32)
-        r[side+'LowerLeg']=R(-k)
-        r[side+'Foot']=R(ankle+5*foot)
-    return r,V((shift,rise,-near))
-data={'bones':[(p.name,p.parent.name if p.parent else '') for p in bones],'clips':{}}
-actions=[]
-rig.animation_data_create()
-for name,(n,loop,k) in keys.items():
-    act=b.data.actions.new(name)
-    actions.append(act)
-    act.use_fake_user=True
-    rig.animation_data.action=act
-    rows=[]
-    prev={}
-    for i in range(n+1):
-        r,xyz=motion(name,i,n,sample(k,i))
-        for p in bones:
-            rest=p.bone.matrix_local.to_3x3()
-            q=(rest.transposed()@B.transposed()@r[p.name]@B@rest).to_quaternion()
-            if p.name in prev and q.dot(prev[p.name])<0:q.negate()
-            prev[p.name]=q
-            p.rotation_mode='QUATERNION'
-            p.rotation_quaternion=q
-            p.keyframe_insert('rotation_quaternion',frame=i+1,group=p.name)
-            if p.name=='LowerTorso':
-                p.location=rest.transposed()@B.transposed()@xyz
-                p.keyframe_insert('location',frame=i+1,group=p.name)
-        s.frame_set(i+1)
-        row=list(B@bones['LowerTorso'].bone.matrix_local.to_3x3()@bones['LowerTorso'].location)
-        for p in bones:
-            rest=B@p.bone.matrix_local.to_3x3()
-            row.extend((rest@p.matrix_basis.to_3x3()@rest.transposed()).to_quaternion())
-        rows.append([round(x*100000) for x in row])
-    if loop:assert rows[0]==rows[-1]
-    data['clips'][name]=[loop,rows]
-rig.animation_data.action=actions[0]
-s.frame_start=1;s.frame_end=61;s.frame_set(1)
-b.context.preferences.filepaths.save_version=0
-b.ops.wm.save_as_mainfile(filepath=str(D/'Parkour.blend'),compress=True)
-(D/'poses.json').write_text(json.dumps(data,separators=(',',':')).replace('],[','],\n[')+'\n')
+from math import sin, cos, pi, atan2, degrees
+D = Path(__file__).resolve().parent
+sys.path[:0] = [str(D),str(D.parent)]
+from traversal import R, V, SIDES, bake, sample, ease, elbow
+import aim
+import reach
+
+# Timed to the controller's .20s load and .22s mantle.
+CORE = {'LedgeHangIdle':(60,True), 'LedgeJumpCoil':(6,False), 'LedgeJumpUp':(11,False),
+        'LedgeShimmyLeft':(18,True),'LedgeShimmyRight':(18,True),'LedgeMantle':(7,False)}
+REACH = {'LedgeReachLeft':(36,True), 'LedgeReachRight':(36,True)}
+AIM = {'LedgeAimLeft':(36,True), 'LedgeAimRight':(36,True)}
+
+# Height, wall approach, chest pitch, yaw, roll, gaze, thigh, knee, leg stagger.
+HANG = (-.126,.018,-7,0,0,17,70,90,12)
+TUCK = (-.147,.063,-17,3,-3,24,111,133,9)
+COIL = {0:HANG, 2:(-.132,.028,-10,1,-1,19,82,103,15), 5:TUCK, 6:TUCK}
+JUMP = {0:TUCK, 2:(-.069,.043,-10,5,-5,23,65,93,22),
+        4:(.013,-.005,2,6,-5,19,16,38,21), 6:(.007,.001,5,4,-3,16,9,29,15),
+        8:(-.046,.014,1,2,-2,16,34,61,20),
+        10:(-.15,.018,-10,0,0,17,76,99,13),11:HANG}
+MANTLE = {0:TUCK, 1:(-.118,.078,-23,-3,2,20,98,120,15),
+          3:(-.035,.112,-47,-12,9,20,67,84,46),
+          5:(-.085,.048,-39,-8,5,16,64,91,35),
+          6:(-.116,.009,-27,-4,3,10,61,87,20),
+          7:(-.074,0,-17,0,0,7,42,64,9)}
+
+
+def grip(d,studio,pelvis,chest,offset,move):
+    # Keep wrist targets fixed in root space. The much wider R15 shoulder needs
+    # its own solution, including its non-vertical shoulder-to-elbow vector.
+    waist,sx,sy,ex,ey,w = ((.14019,.34006,.50628,.17519,.27088,.28241)
+                            if studio else (.15,.226,.35,0,.31,.28))
+    target = V((d*.408,.812,-.429) if studio else (d*.291,.703,-.386))+move
+    shoulder = offset + pelvis@V((0,waist,0)) + chest@V((d*sx,sy,0))
+    delta = target-shoulder
+    arm = V((d*ex,-ey,0))
+    fore = V((0,-w,0))
+    mid = elbow(delta,V((d*.76,-1,.46)),arm.length,w)
+    a = R(77,-d*8,d*6)
+    b = R(146,-d*8,d*4)
+    return ((a@arm).rotation_difference(mid).to_matrix()@a,
+            (b@fore).rotation_difference(delta-mid).to_matrix()@b,
+            R(97,0,d*4))
+
+
+def launch(i,d,inset):
+    # Throw the right shoulder a little earlier, then let the other arm catch up.
+    upper,flex,hand,spread = sample({
+        0:(77,64,98,19),2:(63+d*5,49,93,21),4:(109+d*13,35,119,21),
+        6:(148+d*5,15,126,14),8:(143+d*3,20,112,13),11:(81,59,97,17)},i)
+    a = R(upper,-d*9,d*spread)@R(0,0,-d*inset)
+    return a,R(upper+flex,-d*8,d*5),R(hand,0,d*5)
+
+
+def press(i,d,inset):
+    upper,flex,hand = sample({0:(78,64,97),2:(46,74,92),3:(20,59,74),
+                               4:(6,27,71),5:(7,19,53),7:(9,30,30)},i)
+    a = R(upper+d*5,-d*6,d*16)@R(0,0,-d*inset)
+    return a,R(upper+flex+d*4,-d*7,d*5),R(hand,0,d*5)
+
+
+def motion(name,i,n,studio):
+    u,t = i/n,2*pi*i/n
+    face = int(name.endswith('Right'))-int(name.endswith('Left'))
+    single = aim if name in AIM else reach if name in REACH else None
+    shimmy = face if 'Shimmy' in name else 0
+    wind = name=='LedgeJumpCoil'
+    flight = name=='LedgeJumpUp'
+    vault = name=='LedgeMantle'
+    breath = sin(t) if 'Idle' in name else 0
+    keys = COIL if wind else JUMP if flight else MANTLE if vault else {0:HANG,n:HANG}
+    rise,near,pitch,yaw,roll,gaze,hip,knee,stagger = sample(keys,i)
+    drift = shimmy*sin(t)
+    if single:
+        pelvis,chest,offset = single.stance(face)
+        head = single.look(face,t,chest)
+    else:
+        pitch += 1.25*breath
+        pelvis = R(pitch*.31,-yaw*.5+9*drift,roll*.36-5*drift)
+        chest = R(pitch,yaw+2*breath-11*drift,roll+7*drift)
+        offset = V((.012*breath-.042*drift,rise+.01*breath-.025*drift**2,-near))
+        head = chest.transposed()@R(gaze+2*breath,-10*breath**3-34*shimmy*ease(u*2)*ease(2-u*2),roll*.4)
+    rot = {'HumanoidRootPart':R(),'LowerTorso':pelvis,'UpperTorso':pelvis.transposed()@chest,'Head':head}
+    inset = degrees(atan2(.500534,.773932)) if studio else 0
+    for label,d in SIDES:
+        lead = d*shimmy>0
+        step = 2*u-(0 if lead else 1)
+        lift = sin(pi*max(0,min(1,step)))**2 if shimmy else 0
+        foot = sin(pi*max(0,min(1,(step-.16)/.84)))**2 if shimmy else 0
+        travel = shimmy*(ease(step)-ease(u))
+        if single and d==face:
+            arms = single.arm(d,t,inset)
+        else:
+            # Account for the movement controller lowering the root by .42 studs.
+            drop = .147*sin(pi*.5*u) if wind else .147 if flight or vault else 0
+            move = V((.31*travel,.042*lift+drop,.067*lift))
+            if i==0 or not (flight or vault):
+                arms = grip(d,studio,pelvis,chest,offset,move)
+            else:
+                arms = launch(i,d,inset) if flight else press(i,d,inset)
+                # Follow the rising shoulder during release, then find the next grip.
+                if i<3 or (flight and i>=9):
+                    move.y = .147*(1-i/3) if i<3 else 0
+                    support = grip(d,studio,pelvis,chest,offset,move)
+                    blend = ease(i/3) if i<3 else 1-ease((i-8)/3)
+                    arms = [a.to_quaternion().slerp(b.to_quaternion(),blend).to_matrix()
+                            for a,b in zip(support,arms)]
+        a,b,c = arms
+        rot[label+'UpperArm'] = chest.transposed()@a
+        rot[label+'LowerArm'] = a.transposed()@b
+        rot[label+'Hand'] = b.transposed()@c
+        # Let the leading knee collect, then swing the trailing foot under the hips.
+        load = d*face if single else d
+        thigh = hip+stagger*load+foot*23
+        flex = knee+stagger*load*.68+foot*24
+        ankle = 19
+        if single:
+            thigh += 8+2.1*sin(t-.4)
+            flex += 6+2.8*sin(t-.7)
+        if flight:
+            ankle -= 32*sin(pi*u)**2
+        if vault:
+            ankle = 17+13*sin(pi*u)**2
+        rot[label+'UpperLeg'] = pelvis.transposed()@R(thigh,-d*(11+3*foot),d*12+travel*33)
+        rot[label+'LowerLeg'] = R(-flex)
+        rot[label+'Foot'] = R(ankle+6*foot,0,-d*4)
+    return rot,offset
+
+
+bake(D,{**CORE,**REACH,**AIM},motion,'LedgeHangIdle',[
+    ('poses.json','Install.luau',CORE),('reach.json','InstallReach.luau',REACH),
+    ('aim.json','InstallAim.luau',AIM)])
